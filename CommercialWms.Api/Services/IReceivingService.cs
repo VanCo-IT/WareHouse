@@ -8,7 +8,10 @@ public interface IReceivingService
     Task<PurchaseOrderResponse> GetPurchaseOrderAsync(long id, CancellationToken cancellationToken);
     Task<PurchaseOrderResponse> CreatePurchaseOrderAsync(CreatePurchaseOrderRequest request, CancellationToken cancellationToken);
     Task<PurchaseOrderResponse> SubmitPurchaseOrderAsync(long id, CancellationToken cancellationToken);
-    Task<PurchaseOrderResponse> ApprovePurchaseOrderAsync(long id, CancellationToken cancellationToken);
+    Task<PurchaseOrderResponse> ApprovePurchaseOrderAsync(
+        long id,
+        int? approvedByEmployeeId,
+        CancellationToken cancellationToken);
     Task<PurchaseOrderResponse> CancelPurchaseOrderAsync(long id, CancellationToken cancellationToken);
     Task<IReadOnlyList<ProductUnitOptionResponse>> GetProductUnitsAsync(int productId, CancellationToken cancellationToken);
     Task<IReadOnlyList<ReceivingBinOptionResponse>> GetWarehouseBinsAsync(int warehouseId, CancellationToken cancellationToken);
@@ -19,11 +22,20 @@ public interface IReceivingService
         int? warehouseId,
         DateOnly? fromDate,
         DateOnly? toDate,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        int[]? warehouseScopeIds = null);
     Task<GoodsReceiptResponse> GetGoodsReceiptAsync(long id, CancellationToken cancellationToken);
     Task<GoodsReceiptResponse> CreateGoodsReceiptAsync(CreateGoodsReceiptRequest request, CancellationToken cancellationToken);
-    Task<GoodsReceiptResponse> SaveCheckInAsync(long id, GoodsReceiptCheckInRequest request, CancellationToken cancellationToken);
+    Task<GoodsReceiptResponse> SaveCheckInAsync(
+        long id,
+        GoodsReceiptCheckInRequest request,
+        int? checkedInByEmployeeId,
+        CancellationToken cancellationToken);
     Task<GoodsReceiptResponse> SaveQualityInspectionAsync(long id, SaveQualityInspectionRequest request, CancellationToken cancellationToken);
-    Task<GoodsReceiptResponse> ConfirmGoodsReceiptAsync(long id, ConfirmGoodsReceiptRequest request, CancellationToken cancellationToken);
+    Task<GoodsReceiptResponse> ConfirmGoodsReceiptAsync(
+        long id,
+        ConfirmGoodsReceiptRequest request,
+        int? confirmedByEmployeeId,
+        CancellationToken cancellationToken);
     Task<GoodsReceiptResponse> CancelGoodsReceiptAsync(long id, CancellationToken cancellationToken);
 }

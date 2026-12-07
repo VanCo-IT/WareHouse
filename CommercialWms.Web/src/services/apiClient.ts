@@ -1,3 +1,5 @@
+import { clearAccessToken, getAccessToken } from './authStore'
+
 export type ValidationErrors = Record<string, string[]>
 
 export class ApiError extends Error {
@@ -57,6 +59,10 @@ function readProblemMessage(value: unknown, fallback: string): string {
 
 async function request<T>(path: string, method: string, body?: unknown): Promise<T> {
   const headers = new Headers({ Accept: 'application/json' })
+  const accessToken = getAccessToken()
+  if (accessToken) {
+    headers.set('Authorization', `Bearer ${accessToken}`)
+  }
   if (body !== undefined) {
     headers.set('Content-Type', 'application/json')
   }
@@ -78,6 +84,10 @@ async function request<T>(path: string, method: string, body?: unknown): Promise
   }
 
   if (!response.ok) {
+    if (response.status === 401 && accessToken) {
+      clearAccessToken()
+      window.dispatchEvent(new Event('auth:expired'))
+    }
     throw new ApiError(
       readProblemMessage(payload, `Yêu cầu thất bại (HTTP ${response.status}).`),
       response.status,

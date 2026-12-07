@@ -135,7 +135,24 @@ public sealed record OutboundDeliveryResponse(
     DateTime? PlannedAt,
     DateTime? ShippedAt,
     string Status,
-    IReadOnlyList<OutboundDeliveryLineResponse> Lines);
+    IReadOnlyList<OutboundDeliveryLineResponse> Lines,
+    IReadOnlyList<OutboundDeliveryQualityInspectionResponse> InspectionHistory);
+
+public sealed record OutboundDeliveryQualityInspectionResponse(
+    long DeliveryQualityInspectionId,
+    string InspectionNumber,
+    DateTime InspectedAt,
+    int? InspectorEmployeeId,
+    string Result,
+    string? Note,
+    IReadOnlyList<OutboundDeliveryQualityCheckResponse> Checks);
+
+public sealed record OutboundDeliveryQualityCheckResponse(
+    long DeliveryQualityInspectionDetailId,
+    long DeliveryDetailId,
+    string CheckName,
+    string Result,
+    string? Note);
 
 public sealed record OutboundDeliveryLineResponse(
     long DeliveryDetailId,
@@ -166,7 +183,10 @@ public sealed record CreateOutboundOrderLineRequest(
 public sealed record ConfirmOutboundOrderRequest(
     int WarehouseId,
     int? DeliveryAddressId,
-    IReadOnlyList<OutboundAllocationRequest> Allocations);
+    IReadOnlyList<OutboundAllocationRequest> Allocations)
+{
+    public int? AllocatedByEmployeeId { get; init; }
+}
 
 public sealed record OutboundAllocationRequest(
     long SalesOrderDetailId,
@@ -175,3 +195,14 @@ public sealed record OutboundAllocationRequest(
     decimal Quantity);
 
 public sealed record ShipOutboundDeliveryRequest(int? ShippedByEmployeeId);
+
+public sealed record SaveOutboundDeliveryQualityInspectionRequest(
+    int? InspectorEmployeeId,
+    string? Note,
+    IReadOnlyList<SaveOutboundDeliveryQualityCheckRequest> Checks);
+
+public sealed record SaveOutboundDeliveryQualityCheckRequest(
+    long DeliveryDetailId,
+    string CheckName,
+    string Result,
+    string? Note);

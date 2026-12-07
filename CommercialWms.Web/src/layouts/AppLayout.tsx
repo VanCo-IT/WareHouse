@@ -1,4 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom'
+import type { AuthenticatedUserResponse } from '../pages/LoginPage'
+import NotificationCenter from '../components/NotificationCenter'
 
 const catalogItems = [
   { label: 'Quốc gia', path: '/countries', symbol: 'QG' },
@@ -9,12 +11,15 @@ const catalogItems = [
   { label: 'Thương hiệu', path: '/brands', symbol: 'TH' },
   { label: 'Sản phẩm', path: '/products', symbol: 'SP' },
   { label: 'Nhà cung cấp', path: '/suppliers', symbol: 'NCC' },
+  { label: 'Khách hàng', path: '/customers', symbol: 'KH' },
 ]
 
 const operationalItems = [
+  { label: 'Yêu cầu kho', path: '/requests', symbol: 'YC' },
   { label: 'Nhập hàng', path: '/receiving', symbol: 'NH' },
   { label: 'Tồn kho', path: '/inventory', symbol: 'TK' },
   { label: 'Xuất hàng', path: '/outbound', symbol: 'XH' },
+  { label: 'Xuất hàng ngoài', path: '/external-dispatches', symbol: 'XN' },
 ]
 
 const plannedItems = [
@@ -22,7 +27,12 @@ const plannedItems = [
   { label: 'Cài đặt', path: '/settings', symbol: 'CD' },
 ]
 
-function AppLayout() {
+interface AppLayoutProps {
+  user: AuthenticatedUserResponse
+  onLogout: () => void
+}
+
+function AppLayout({ user, onLogout }: AppLayoutProps) {
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -46,6 +56,12 @@ function AppLayout() {
             <span className="nav-symbol">WH</span>
             <span className="nav-link-label">Kho và vị trí</span>
           </NavLink>
+          {user.roles.includes('Admin') ? (
+            <NavLink className="nav-link" to="/admin">
+              <span className="nav-symbol">AD</span>
+              <span className="nav-link-label">Quản trị hệ thống</span>
+            </NavLink>
+          ) : null}
 
           <span className="nav-label">Danh mục</span>
           {catalogItems.map((item) => (
@@ -84,11 +100,13 @@ function AppLayout() {
             Không gian / <strong>Quản trị kho</strong>
           </div>
           <div className="user-chip">
+            <NotificationCenter />
             <span className="user-avatar">QT</span>
             <span>
-              <strong>Quản trị viên</strong>
-              <span className="user-role">Tài khoản demo</span>
+              <strong>{user.userName}</strong>
+              <span className="user-role">{user.roles.join(', ') || 'Người dùng'}</span>
             </span>
+            <button className="text-button" onClick={onLogout} type="button">Đăng xuất</button>
           </div>
         </header>
         <main className="main-content">

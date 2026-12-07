@@ -3,12 +3,14 @@ using CommercialWms.Api.Contracts.Common;
 using CommercialWms.Api.Contracts.WarehouseBins;
 using CommercialWms.Api.Data;
 using CommercialWms.Api.Entities;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace CommercialWms.Api.Controllers;
 
 [ApiController]
+[Authorize(Roles = SystemRoles.Admin)]
 [Route("api/[controller]")]
 public sealed class WarehouseBinsController(CommercialWmsDbContext dbContext) : ControllerBase
 {

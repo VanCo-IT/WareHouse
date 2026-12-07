@@ -22,6 +22,87 @@ namespace CommercialWms.Api.Data.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("CommercialWms.Api.Entities.ApplicationUser", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AccessFailedCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ConcurrencyStamp")
+                        .IsConcurrencyToken()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<bool>("EmailConfirmed")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("EmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("LockoutEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset?>("LockoutEnd")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("NormalizedEmail")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("NormalizedUserName")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("PasswordHash")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PhoneNumber")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("PhoneNumberConfirmed")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("SecurityStamp")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("TwoFactorEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("UserName")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_AspNetUsers_EmployeeId")
+                        .HasFilter("[EmployeeId] IS NOT NULL");
+
+                    b.HasIndex("NormalizedEmail")
+                        .HasDatabaseName("EmailIndex");
+
+                    b.HasIndex("NormalizedUserName")
+                        .IsUnique()
+                        .HasDatabaseName("UserNameIndex")
+                        .HasFilter("[NormalizedUserName] IS NOT NULL");
+
+                    b.ToTable("AspNetUsers", (string)null);
+                });
+
             modelBuilder.Entity("CommercialWms.Api.Entities.AuditLog", b =>
                 {
                     b.Property<long>("AuditLogId")
@@ -93,7 +174,6 @@ namespace CommercialWms.Api.Data.Migrations
                         .HasColumnName("BrandName");
 
                     b.Property<int>("CountryId")
-                        .IsRequired()
                         .HasColumnType("int")
                         .HasColumnName("CountryId");
 
@@ -530,6 +610,113 @@ namespace CommercialWms.Api.Data.Migrations
                     b.ToTable("DeliveryDetails", (string)null);
                 });
 
+            modelBuilder.Entity("CommercialWms.Api.Entities.DeliveryQualityInspection", b =>
+                {
+                    b.Property<long>("DeliveryQualityInspectionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("DeliveryQualityInspectionId");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("DeliveryQualityInspectionId"));
+
+                    b.Property<long>("DeliveryId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("DeliveryId");
+
+                    b.Property<DateTime>("InspectedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasColumnName("InspectedAt")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<string>("InspectionNumber")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(40)")
+                        .HasColumnName("InspectionNumber");
+
+                    b.Property<int?>("InspectorEmployeeId")
+                        .HasColumnType("int")
+                        .HasColumnName("InspectorEmployeeId");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("Note");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("Result")
+                        .HasDefaultValueSql("('Pending')");
+
+                    b.HasKey("DeliveryQualityInspectionId");
+
+                    b.HasIndex("InspectionNumber")
+                        .IsUnique();
+
+                    b.HasIndex("DeliveryId", "InspectedAt")
+                        .HasDatabaseName("IX_DeliveryQualityInspections_Delivery_InspectedAt");
+
+                    b.ToTable("DeliveryQualityInspections", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DeliveryQualityInspections_Result", "(([Result]='Conditional' OR [Result]='Failed' OR [Result]='Passed' OR [Result]='Pending'))");
+                        });
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.DeliveryQualityInspectionDetail", b =>
+                {
+                    b.Property<long>("DeliveryQualityInspectionDetailId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("DeliveryQualityInspectionDetailId");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("DeliveryQualityInspectionDetailId"));
+
+                    b.Property<string>("CheckName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(120)")
+                        .HasColumnName("CheckName");
+
+                    b.Property<long>("DeliveryDetailId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("DeliveryDetailId");
+
+                    b.Property<long>("DeliveryQualityInspectionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("DeliveryQualityInspectionId");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("Note");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("Result");
+
+                    b.HasKey("DeliveryQualityInspectionDetailId");
+
+                    b.HasIndex("DeliveryQualityInspectionId", "DeliveryDetailId", "CheckName")
+                        .IsUnique();
+
+                    b.ToTable("DeliveryQualityInspectionDetails", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DeliveryQualityInspectionDetails_Result", "(([Result]='NotApplicable' OR [Result]='Pending' OR [Result]='Fail' OR [Result]='Pass'))");
+                        });
+                });
+
             modelBuilder.Entity("CommercialWms.Api.Entities.Employee", b =>
                 {
                     b.Property<int>("EmployeeId")
@@ -619,6 +806,233 @@ namespace CommercialWms.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("ExchangeRates", (string)null);
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.ExternalDispatch", b =>
+                {
+                    b.Property<long>("ExternalDispatchId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("ExternalDispatchId"));
+
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<int?>("ApprovedByEmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<int?>("CreatedByEmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("DeliveredAt")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<int?>("DeliveredByEmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DispatchNumber")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(40)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("RecipientAddress")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("RecipientName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<DateTime?>("ShippedAt")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<int?>("ShippedByEmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)")
+                        .HasDefaultValueSql("('Draft')");
+
+                    b.Property<int>("WarehouseId")
+                        .HasColumnType("int");
+
+                    b.HasKey("ExternalDispatchId");
+
+                    b.HasIndex("DispatchNumber")
+                        .IsUnique();
+
+                    b.HasIndex("WarehouseId", "Status", "CreatedAt")
+                        .HasDatabaseName("IX_ExternalDispatches_Warehouse_Status_CreatedAt");
+
+                    b.ToTable("ExternalDispatches", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ExternalDispatches_Status", "(([Status]='Cancelled' OR [Status]='Delivered' OR [Status]='Shipped' OR [Status]='Picking' OR [Status]='Approved' OR [Status]='Draft'))");
+                        });
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.ExternalDispatchDetail", b =>
+                {
+                    b.Property<long>("ExternalDispatchDetailId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("ExternalDispatchDetailId"));
+
+                    b.Property<decimal?>("ActualShippedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<int>("BinId")
+                        .HasColumnType("int");
+
+                    b.Property<long>("ExternalDispatchId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("LotId")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("PlannedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("QcPassedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<int>("UnitId")
+                        .HasColumnType("int");
+
+                    b.HasKey("ExternalDispatchDetailId");
+
+                    b.HasIndex("ExternalDispatchId", "ProductId", "LotId", "BinId");
+
+                    b.ToTable("ExternalDispatchDetails", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ExternalDispatchDetails_Quantities", "([PlannedQuantity] > 0 AND ([QcPassedQuantity] IS NULL OR ([QcPassedQuantity] >= 0 AND [QcPassedQuantity] <= [PlannedQuantity])) AND ([ActualShippedQuantity] IS NULL OR ([ActualShippedQuantity] >= 0 AND [ActualShippedQuantity] <= [PlannedQuantity] AND ([QcPassedQuantity] IS NULL OR [ActualShippedQuantity] <= [QcPassedQuantity]))))");
+                        });
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.ExternalDispatchQualityInspection", b =>
+                {
+                    b.Property<long>("ExternalDispatchQualityInspectionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("ExternalDispatchQualityInspectionId"));
+
+                    b.Property<long>("ExternalDispatchId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("InspectedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<string>("InspectionNumber")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(40)");
+
+                    b.Property<int?>("InspectorEmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)")
+                        .HasDefaultValueSql("('Pending')");
+
+                    b.HasKey("ExternalDispatchQualityInspectionId");
+
+                    b.HasIndex("InspectionNumber")
+                        .IsUnique();
+
+                    b.HasIndex("ExternalDispatchId", "InspectedAt");
+
+                    b.ToTable("ExternalDispatchQualityInspections", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ExternalDispatchQualityInspections_Result", "(([Result]='Conditional' OR [Result]='Failed' OR [Result]='Passed' OR [Result]='Pending'))");
+                        });
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.ExternalDispatchQualityInspectionDetail", b =>
+                {
+                    b.Property<long>("ExternalDispatchQualityInspectionDetailId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("ExternalDispatchQualityInspectionDetailId"));
+
+                    b.Property<string>("CheckName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<long>("ExternalDispatchDetailId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ExternalDispatchQualityInspectionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<decimal?>("QcPassedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.HasKey("ExternalDispatchQualityInspectionDetailId");
+
+                    b.HasIndex("ExternalDispatchQualityInspectionId", "ExternalDispatchDetailId", "CheckName")
+                        .IsUnique();
+
+                    b.ToTable("ExternalDispatchQualityInspectionDetails", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ExternalDispatchQualityInspectionDetails_QcPassedQuantity", "([QcPassedQuantity] IS NULL OR ([QcPassedQuantity] >= 0 AND (([Result] = 'Pass' AND [QcPassedQuantity] > 0) OR ([Result] <> 'Pass' AND [QcPassedQuantity] = 0))))");
+
+                            t.HasCheckConstraint("CK_ExternalDispatchQualityInspectionDetails_Result", "(([Result]='NotApplicable' OR [Result]='Pending' OR [Result]='Fail' OR [Result]='Pass'))");
+                        });
                 });
 
             modelBuilder.Entity("CommercialWms.Api.Entities.FoodSafetyDocument", b =>
@@ -970,6 +1384,11 @@ namespace CommercialWms.Api.Data.Migrations
 
                     b.HasIndex("LotId", "OccurredAt")
                         .HasDatabaseName("IX_InventoryTransactions_Lot_Date");
+
+                    b.HasIndex("ReferenceType", "ReferenceId", "TransactionType")
+                        .IsUnique()
+                        .HasDatabaseName("UX_InventoryTransactions_ExternalDispatchIssue")
+                        .HasFilter("[ReferenceType] = 'ExternalDispatchDetail' AND [TransactionType] = 'Issue'");
 
                     b.ToTable("InventoryTransactions", null, t =>
                         {
@@ -1727,7 +2146,7 @@ namespace CommercialWms.Api.Data.Migrations
 
                     b.ToTable("SalesOrders", null, t =>
                         {
-                            t.HasCheckConstraint("CK_SalesOrders_Status", "(([Status]='Cancelled' OR [Status]='Delivered' OR [Status]='PartiallyDelivered' OR [Status]='Confirmed' OR [Status]='Draft'))");
+                            t.HasCheckConstraint("CK_SalesOrders_Status", "(([Status]='Cancelled' OR [Status]='Delivered' OR [Status]='PartiallyDelivered' OR [Status]='Confirmed' OR [Status]='Approved' OR [Status]='Draft'))");
                         });
                 });
 
@@ -2036,6 +2455,15 @@ namespace CommercialWms.Api.Data.Migrations
                         .HasColumnType("int")
                         .HasColumnName("DestinationWarehouseId");
 
+                    b.Property<string>("LineageKind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .HasDefaultValue("Request")
+                        .HasColumnName("LineageKind");
+
                     b.Property<string>("Note")
                         .HasMaxLength(500)
                         .IsUnicode(true)
@@ -2072,10 +2500,23 @@ namespace CommercialWms.Api.Data.Migrations
                         .HasColumnType("varchar(40)")
                         .HasColumnName("TransferNumber");
 
+                    b.Property<long?>("WmsRequestId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("WmsRequestId");
+
+                    b.Property<long>("WmsRequestIdKey")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
                     b.HasKey("TransferId");
 
                     b.HasIndex("TransferNumber")
                         .IsUnique();
+
+                    b.HasIndex("WmsRequestId")
+                        .IsUnique()
+                        .HasFilter("[WmsRequestId] IS NOT NULL");
 
                     b.HasIndex("Status", "RequestedAt")
                         .HasDatabaseName("IX_StockTransfers_Status_Date");
@@ -2083,6 +2524,8 @@ namespace CommercialWms.Api.Data.Migrations
                     b.ToTable("StockTransfers", null, t =>
                         {
                             t.HasCheckConstraint("CK_StockTransfers_DifferentWarehouses", "(([SourceWarehouseId]<>[DestinationWarehouseId]))");
+
+                            t.HasCheckConstraint("CK_StockTransfers_Lineage", "(([LineageKind]='Legacy' AND [WmsRequestId] IS NULL AND [WmsRequestIdKey]=0) OR ([LineageKind]='Request' AND [WmsRequestId] IS NOT NULL AND [WmsRequestIdKey]=[WmsRequestId]))");
 
                             t.HasCheckConstraint("CK_StockTransfers_Status", "(([Status]='Cancelled' OR [Status]='Completed' OR [Status]='PartiallyReceived' OR [Status]='InTransit' OR [Status]='Approved' OR [Status]='Draft'))");
                         });
@@ -2100,6 +2543,14 @@ namespace CommercialWms.Api.Data.Migrations
                     b.Property<int>("DestinationBinId")
                         .HasColumnType("int")
                         .HasColumnName("DestinationBinId");
+
+                    b.Property<string>("LineageKind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .HasDefaultValue("Request");
 
                     b.Property<long>("LotId")
                         .HasColumnType("bigint")
@@ -2129,10 +2580,30 @@ namespace CommercialWms.Api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("TransferId");
 
+                    b.Property<int?>("UnitId")
+                        .HasColumnType("int");
+
+                    b.Property<long?>("WmsRequestId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("WmsRequestIdKey")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
+                    b.Property<long?>("WmsRequestLineId")
+                        .HasColumnType("bigint");
+
                     b.HasKey("TransferDetailId");
+
+                    b.HasIndex("TransferId", "WmsRequestLineId")
+                        .HasDatabaseName("IX_StockTransferDetails_TransferId_WmsRequestLineId")
+                        .HasFilter("[WmsRequestLineId] IS NOT NULL");
 
                     b.ToTable("StockTransferDetails", null, t =>
                         {
+                            t.HasCheckConstraint("CK_StockTransferDetails_Lineage", "(([LineageKind]='Legacy' AND [WmsRequestId] IS NULL AND [WmsRequestIdKey]=0 AND [WmsRequestLineId] IS NULL AND [UnitId] IS NULL) OR ([LineageKind]='Request' AND [WmsRequestId] IS NOT NULL AND [WmsRequestIdKey]=[WmsRequestId] AND [WmsRequestLineId] IS NOT NULL AND [UnitId] IS NOT NULL))");
+
                             t.HasCheckConstraint("CK_StockTransferDetails_Received", "(([ReceivedQuantity]<=[RequestedQuantity]))");
                         });
                 });
@@ -2454,6 +2925,10 @@ namespace CommercialWms.Api.Data.Migrations
                         .HasColumnName("IsActive")
                         .HasDefaultValueSql("((1))");
 
+                    b.Property<int?>("ParentWarehouseId")
+                        .HasColumnType("int")
+                        .HasColumnName("ParentWarehouseId");
+
                     b.Property<string>("WarehouseCode")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -2468,12 +2943,31 @@ namespace CommercialWms.Api.Data.Migrations
                         .HasColumnType("nvarchar(150)")
                         .HasColumnName("WarehouseName");
 
+                    b.Property<string>("WarehouseType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)")
+                        .HasDefaultValue("Unclassified")
+                        .HasColumnName("WarehouseType");
+
                     b.HasKey("WarehouseId");
 
                     b.HasIndex("WarehouseCode")
                         .IsUnique();
 
-                    b.ToTable("Warehouses", (string)null);
+                    b.HasIndex("WarehouseType")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Warehouses_OneCentral")
+                        .HasFilter("[WarehouseType] = 'Central'");
+
+                    b.ToTable("Warehouses", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Warehouses_ParentType", "(([WarehouseType]<>'Central' OR [ParentWarehouseId] IS NULL) AND ([WarehouseType]<>'Branch' OR [ParentWarehouseId] IS NOT NULL))");
+
+                            t.HasCheckConstraint("CK_Warehouses_Type", "(([WarehouseType]='Unclassified' OR [WarehouseType]='Central' OR [WarehouseType]='Branch'))");
+                        });
                 });
 
             modelBuilder.Entity("CommercialWms.Api.Entities.WarehouseAisle", b =>
@@ -2560,6 +3054,15 @@ namespace CommercialWms.Api.Data.Migrations
                         .HasColumnType("date")
                         .HasColumnName("AssignedTo");
 
+                    b.Property<string>("AssignmentRole")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)")
+                        .HasDefaultValue("Staff")
+                        .HasColumnName("AssignmentRole");
+
                     b.Property<int>("EmployeeId")
                         .HasColumnType("int")
                         .HasColumnName("EmployeeId");
@@ -2570,12 +3073,24 @@ namespace CommercialWms.Api.Data.Migrations
 
                     b.HasKey("WarehouseEmployeeId");
 
+                    b.HasIndex("WarehouseId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_WarehouseEmployees_ActiveManager")
+                        .HasFilter("[AssignmentRole] = 'Manager' AND [AssignedTo] IS NULL");
+
+                    b.HasIndex("WarehouseId", "EmployeeId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_WarehouseEmployees_ActiveEmployee")
+                        .HasFilter("[AssignedTo] IS NULL");
+
                     b.HasIndex("WarehouseId", "EmployeeId", "AssignedFrom")
                         .IsUnique();
 
                     b.ToTable("WarehouseEmployees", null, t =>
                         {
                             t.HasCheckConstraint("CK_WarehouseEmployees_Dates", "(([AssignedTo] IS NULL OR [AssignedTo]>=[AssignedFrom]))");
+
+                            t.HasCheckConstraint("CK_WarehouseEmployees_Role", "(([AssignmentRole]='Manager' OR [AssignmentRole]='Staff' OR [AssignmentRole]='QualityControl'))");
                         });
                 });
 
@@ -2707,6 +3222,425 @@ namespace CommercialWms.Api.Data.Migrations
                     b.ToTable("WarehouseZones", (string)null);
                 });
 
+            modelBuilder.Entity("CommercialWms.Api.Entities.WmsNotification", b =>
+                {
+                    b.Property<long>("NotificationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("NotificationId"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<string>("Link")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(300)");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("ReadAt")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<long?>("RequestId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("NotificationId");
+
+                    b.HasIndex("UserId", "ReadAt", "CreatedAt");
+
+                    b.ToTable("WmsNotifications", (string)null);
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.WmsRequest", b =>
+                {
+                    b.Property<long>("RequestId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RequestId"));
+
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<int?>("ApprovedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("AssignedToUserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<int?>("DestinationWarehouseId")
+                        .HasColumnType("int");
+
+                    b.Property<long?>("OriginalRequestId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("OriginalRequestIdKey")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("RejectedAt")
+                        .HasColumnType("datetime2(7)");
+
+                    b.Property<int?>("RejectedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RequestNumber")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("RequestType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<int?>("RequesterEmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RequesterUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RequesterWarehouseId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SourceAssignmentVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<int?>("SourceWarehouseId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.HasKey("RequestId");
+
+                    b.HasIndex("RequestNumber")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.ToTable("WmsRequests", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_WmsRequests_OriginalRequestKey", "(([OriginalRequestId] IS NULL AND [OriginalRequestIdKey]=0) OR ([OriginalRequestId] IS NOT NULL AND [OriginalRequestIdKey]=[OriginalRequestId]))");
+
+                            t.HasCheckConstraint("CK_WmsRequests_RequestType", "([RequestType] IN ('Inbound','Outbound','Transfer','StockCount','Disposal','Discrepancy'))");
+
+                            t.HasCheckConstraint("CK_WmsRequests_Status", "([Status] IN ('Draft','Pending','Approved','Rejected','InProgress','Completed','Cancelled'))");
+                        });
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.WmsRequestHistory", b =>
+                {
+                    b.Property<long>("RequestHistoryId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RequestHistoryId"));
+
+                    b.Property<string>("ActionName")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(7)")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.Property<string>("FromStatus")
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<long>("RequestId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("SourceAssignmentVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ToStatus")
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<int?>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("WarehouseId")
+                        .HasColumnType("int");
+
+                    b.HasKey("RequestHistoryId");
+
+                    b.HasIndex("RequestId", "CreatedAt");
+
+                    b.HasIndex("RequestId", "SourceAssignmentVersion")
+                        .IsUnique()
+                        .HasFilter("[ActionName] IN ('SourceAccepted','SourceRejected') AND [SourceAssignmentVersion] IS NOT NULL");
+
+                    b.ToTable("WmsRequestHistory", (string)null);
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.WmsRequestLine", b =>
+                {
+                    b.Property<long>("RequestLineId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RequestLineId"));
+
+                    b.Property<string>("LineageKind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .HasDefaultValue("Root");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<long?>("OriginalRequestId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("OriginalRequestIdKey")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
+                    b.Property<long?>("OriginalRequestLineId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<long>("RequestId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("UnitId")
+                        .HasColumnType("int");
+
+                    b.HasKey("RequestLineId");
+
+                    b.HasIndex("RequestId");
+
+                    b.ToTable("WmsRequestLines", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_WmsRequestLines_OriginalLinePair", "(([LineageKind]='Legacy' AND [OriginalRequestId] IS NULL AND [OriginalRequestLineId] IS NULL) OR ([LineageKind]='Root' AND [OriginalRequestId] IS NULL AND [OriginalRequestLineId] IS NULL AND [OriginalRequestIdKey]=0) OR ([LineageKind]='Request' AND [OriginalRequestId] IS NOT NULL AND [OriginalRequestLineId] IS NOT NULL AND [OriginalRequestIdKey]=[OriginalRequestId]))");
+
+                            t.HasCheckConstraint("CK_WmsRequestLines_Quantity", "([Quantity] > 0)");
+                        });
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<int>", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ConcurrencyStamp")
+                        .IsConcurrencyToken()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("NormalizedName")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NormalizedName")
+                        .IsUnique()
+                        .HasDatabaseName("RoleNameIndex")
+                        .HasFilter("[NormalizedName] IS NOT NULL");
+
+                    b.ToTable("AspNetRoles", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            ConcurrencyStamp = "f4c4a71d-76a7-45f1-b59b-c38f17da3db2",
+                            Name = "Admin",
+                            NormalizedName = "ADMIN"
+                        },
+                        new
+                        {
+                            Id = 2,
+                            ConcurrencyStamp = "250240bb-9939-4c48-8118-dbc2312343ba",
+                            Name = "AreaManager",
+                            NormalizedName = "AREAMANAGER"
+                        },
+                        new
+                        {
+                            Id = 3,
+                            ConcurrencyStamp = "0e29784b-39ba-4637-88ac-dc1156fcbe8d",
+                            Name = "Accounting",
+                            NormalizedName = "ACCOUNTING"
+                        });
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<int>", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ClaimType")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ClaimValue")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("RoleId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("AspNetRoleClaims", (string)null);
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<int>", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ClaimType")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ClaimValue")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("AspNetUserClaims", (string)null);
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<int>", b =>
+                {
+                    b.Property<string>("LoginProvider")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("ProviderKey")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("ProviderDisplayName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("LoginProvider", "ProviderKey");
+
+                    b.ToTable("AspNetUserLogins", (string)null);
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<int>", b =>
+                {
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RoleId")
+                        .HasColumnType("int");
+
+                    b.HasKey("UserId", "RoleId");
+
+                    b.ToTable("AspNetUserRoles", (string)null);
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<int>", b =>
+                {
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("LoginProvider")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Name")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Value")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("UserId", "LoginProvider", "Name");
+
+                    b.ToTable("AspNetUserTokens", (string)null);
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.ApplicationUser", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_AspNetUsers_Employees");
+                });
+
             modelBuilder.Entity("CommercialWms.Api.Entities.AuditLog", b =>
                 {
                     b.HasOne("CommercialWms.Api.Entities.Employee", null)
@@ -2722,6 +3656,7 @@ namespace CommercialWms.Api.Data.Migrations
                         .WithMany()
                         .HasForeignKey("CountryId")
                         .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
                         .HasConstraintName("FK_Brands_Countries");
                 });
 
@@ -2831,6 +3766,39 @@ namespace CommercialWms.Api.Data.Migrations
                         .HasConstraintName("FK_DeliveryDetails_SalesOrderDetails");
                 });
 
+            modelBuilder.Entity("CommercialWms.Api.Entities.DeliveryQualityInspection", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.Delivery", null)
+                        .WithMany()
+                        .HasForeignKey("DeliveryId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_DeliveryQualityInspections_Deliveries");
+
+                    b.HasOne("CommercialWms.Api.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("InspectorEmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_DeliveryQualityInspections_Employees");
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.DeliveryQualityInspectionDetail", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.DeliveryDetail", null)
+                        .WithMany()
+                        .HasForeignKey("DeliveryDetailId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_DeliveryQualityInspectionDetails_DeliveryDetails");
+
+                    b.HasOne("CommercialWms.Api.Entities.DeliveryQualityInspection", null)
+                        .WithMany()
+                        .HasForeignKey("DeliveryQualityInspectionId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_DeliveryQualityInspectionDetails_Inspections");
+                });
+
             modelBuilder.Entity("CommercialWms.Api.Entities.ExchangeRate", b =>
                 {
                     b.HasOne("CommercialWms.Api.Entities.Currency", null)
@@ -2839,6 +3807,111 @@ namespace CommercialWms.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_ExchangeRates_Currencies");
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.ExternalDispatch", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovedByEmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_ExternalDispatches_ApprovedByEmployees");
+
+                    b.HasOne("CommercialWms.Api.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByEmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_ExternalDispatches_CreatedByEmployees");
+
+                    b.HasOne("CommercialWms.Api.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("DeliveredByEmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_ExternalDispatches_DeliveredByEmployees");
+
+                    b.HasOne("CommercialWms.Api.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ShippedByEmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_ExternalDispatches_ShippedByEmployees");
+
+                    b.HasOne("CommercialWms.Api.Entities.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ExternalDispatches_Warehouses");
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.ExternalDispatchDetail", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.WarehouseBin", null)
+                        .WithMany()
+                        .HasForeignKey("BinId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ExternalDispatchDetails_Bins");
+
+                    b.HasOne("CommercialWms.Api.Entities.ExternalDispatch", null)
+                        .WithMany()
+                        .HasForeignKey("ExternalDispatchId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ExternalDispatchDetails_ExternalDispatches");
+
+                    b.HasOne("CommercialWms.Api.Entities.InventoryLot", null)
+                        .WithMany()
+                        .HasForeignKey("LotId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ExternalDispatchDetails_Lots");
+
+                    b.HasOne("CommercialWms.Api.Entities.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ExternalDispatchDetails_Products");
+
+                    b.HasOne("CommercialWms.Api.Entities.Unit", null)
+                        .WithMany()
+                        .HasForeignKey("UnitId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ExternalDispatchDetails_Units");
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.ExternalDispatchQualityInspection", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.ExternalDispatch", null)
+                        .WithMany()
+                        .HasForeignKey("ExternalDispatchId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ExternalDispatchQualityInspections_ExternalDispatches");
+
+                    b.HasOne("CommercialWms.Api.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("InspectorEmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_ExternalDispatchQualityInspections_Employees");
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.ExternalDispatchQualityInspectionDetail", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.ExternalDispatchDetail", null)
+                        .WithMany()
+                        .HasForeignKey("ExternalDispatchDetailId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ExternalDispatchQualityInspectionDetails_DispatchDetails");
+
+                    b.HasOne("CommercialWms.Api.Entities.ExternalDispatchQualityInspection", null)
+                        .WithMany()
+                        .HasForeignKey("ExternalDispatchQualityInspectionId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_ExternalDispatchQualityInspectionDetails_Inspections");
                 });
 
             modelBuilder.Entity("CommercialWms.Api.Entities.FoodSafetyDocument", b =>
@@ -3379,6 +4452,12 @@ namespace CommercialWms.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_StockTransfers_SourceWarehouse");
+
+                    b.HasOne("CommercialWms.Api.Entities.WmsRequest", null)
+                        .WithMany()
+                        .HasForeignKey("WmsRequestId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_StockTransfers_WmsRequests");
                 });
 
             modelBuilder.Entity("CommercialWms.Api.Entities.StockTransferDetail", b =>
@@ -3411,12 +4490,26 @@ namespace CommercialWms.Api.Data.Migrations
                         .IsRequired()
                         .HasConstraintName("FK_StockTransferDetails_SourceBins");
 
+                    b.HasOne("CommercialWms.Api.Entities.Unit", null)
+                        .WithMany()
+                        .HasForeignKey("UnitId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_StockTransferDetails_Units");
+
                     b.HasOne("CommercialWms.Api.Entities.StockTransfer", null)
                         .WithMany()
-                        .HasForeignKey("TransferId")
+                        .HasForeignKey("TransferId", "WmsRequestIdKey", "LineageKind")
+                        .HasPrincipalKey("TransferId", "WmsRequestIdKey", "LineageKind")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_StockTransferDetails_Transfers");
+
+                    b.HasOne("CommercialWms.Api.Entities.WmsRequestLine", null)
+                        .WithMany()
+                        .HasForeignKey("WmsRequestId", "WmsRequestLineId", "ProductId", "UnitId")
+                        .HasPrincipalKey("RequestId", "RequestLineId", "ProductId", "UnitId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_StockTransferDetails_WmsRequestLines");
                 });
 
             modelBuilder.Entity("CommercialWms.Api.Entities.Supplier", b =>
@@ -3473,6 +4566,15 @@ namespace CommercialWms.Api.Data.Migrations
                         .HasConstraintName("FK_SupplierProducts_Suppliers");
                 });
 
+            modelBuilder.Entity("CommercialWms.Api.Entities.Warehouse", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("ParentWarehouseId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_Warehouses_Parent");
+                });
+
             modelBuilder.Entity("CommercialWms.Api.Entities.WarehouseAisle", b =>
                 {
                     b.HasOne("CommercialWms.Api.Entities.WarehouseZone", null)
@@ -3495,6 +4597,13 @@ namespace CommercialWms.Api.Data.Migrations
 
             modelBuilder.Entity("CommercialWms.Api.Entities.WarehouseEmployee", b =>
                 {
+                    b.HasOne("CommercialWms.Api.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_WarehouseEmployees_Employees");
+
                     b.HasOne("CommercialWms.Api.Entities.Warehouse", null)
                         .WithMany()
                         .HasForeignKey("WarehouseId")
@@ -3541,6 +4650,179 @@ namespace CommercialWms.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_WarehouseZones_Warehouses");
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.WmsNotification", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.WmsRequest", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CommercialWms.Api.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.WmsRequest", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovedByUserId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CommercialWms.Api.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("AssignedToUserId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CommercialWms.Api.Entities.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("DestinationWarehouseId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CommercialWms.Api.Entities.WmsRequest", null)
+                        .WithMany()
+                        .HasForeignKey("OriginalRequestId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CommercialWms.Api.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("RejectedByUserId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CommercialWms.Api.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("RequesterEmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CommercialWms.Api.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("RequesterUserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("CommercialWms.Api.Entities.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("RequesterWarehouseId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CommercialWms.Api.Entities.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("SourceWarehouseId")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.WmsRequestHistory", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.WmsRequest", "Request")
+                        .WithMany()
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CommercialWms.Api.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CommercialWms.Api.Entities.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Request");
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.WmsRequestLine", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("CommercialWms.Api.Entities.WmsRequest", "Request")
+                        .WithMany()
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CommercialWms.Api.Entities.Unit", null)
+                        .WithMany()
+                        .HasForeignKey("UnitId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("CommercialWms.Api.Entities.WmsRequest", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId", "OriginalRequestIdKey")
+                        .HasPrincipalKey("RequestId", "OriginalRequestIdKey")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("CommercialWms.Api.Entities.WmsRequestLine", "OriginalRequestLine")
+                        .WithMany()
+                        .HasForeignKey("OriginalRequestId", "OriginalRequestLineId", "ProductId", "UnitId")
+                        .HasPrincipalKey("RequestId", "RequestLineId", "ProductId", "UnitId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("OriginalRequestLine");
+
+                    b.Navigation("Request");
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<int>", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<int>", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<int>", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<int>", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<int>", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<int>", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CommercialWms.Api.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<int>", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

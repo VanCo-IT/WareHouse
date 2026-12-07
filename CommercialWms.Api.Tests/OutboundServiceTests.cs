@@ -16,7 +16,7 @@ public sealed class OutboundServiceTests
     {
         await using var context = await CreateSeededContextAsync();
         var service = new OutboundService(context);
-        var order = await CreateOrderAsync(service, quantity: 3);
+        var order = await CreateApprovedOrderAsync(service, quantity: 3);
 
         var reservedOrder = await service.ConfirmOrderAsync(
             order.SalesOrderId,
@@ -38,6 +38,7 @@ public sealed class OutboundServiceTests
         Assert.Equal("Draft", delivery.Status);
 
         await service.PrepareDeliveryAsync(delivery.DeliveryId, CancellationToken.None);
+        await SavePassingQualityInspectionAsync(service, context, delivery.DeliveryId);
         var shipped = await service.ShipDeliveryAsync(
             delivery.DeliveryId,
             new ShipOutboundDeliveryRequest(null),
@@ -56,6 +57,10 @@ public sealed class OutboundServiceTests
         Assert.Equal(-6m, transaction.QuantityChange);
         Assert.Equal("Delivery", transaction.ReferenceType);
         Assert.Equal(delivery.DeliveryId, transaction.ReferenceId);
+        var delivered = await service.MarkDeliveredAsync(delivery.DeliveryId, CancellationToken.None);
+        Assert.Equal("Delivered", delivered.Status);
+        Assert.Single(await context.InventoryTransactions.ToListAsync());
+        Assert.Equal(2m, (await context.InventoryBalances.SingleAsync()).QuantityOnHand);
     }
 
     [Fact]
@@ -63,7 +68,7 @@ public sealed class OutboundServiceTests
     {
         await using var context = await CreateSeededContextAsync();
         var service = new OutboundService(context);
-        var order = await CreateOrderAsync(service, quantity: 5);
+        var order = await CreateApprovedOrderAsync(service, quantity: 5);
 
         var exception = await Record.ExceptionAsync(() => service.ConfirmOrderAsync(
             order.SalesOrderId,
@@ -86,7 +91,7 @@ public sealed class OutboundServiceTests
     {
         await using var context = await CreateSeededContextAsync();
         var service = new OutboundService(context);
-        var order = await CreateOrderAsync(service, quantity: 3);
+        var order = await CreateApprovedOrderAsync(service, quantity: 3);
 
         var exception = await Record.ExceptionAsync(() => service.ConfirmOrderAsync(
             order.SalesOrderId,
@@ -106,7 +111,7 @@ public sealed class OutboundServiceTests
     {
         await using var context = await CreateSeededContextAsync();
         var service = new OutboundService(context);
-        var order = await CreateOrderAsync(service, quantity: 3);
+        var order = await CreateApprovedOrderAsync(service, quantity: 3);
         var confirmed = await service.ConfirmOrderAsync(
             order.SalesOrderId,
             new ConfirmOutboundOrderRequest(
@@ -121,7 +126,7 @@ public sealed class OutboundServiceTests
         var balance = await context.InventoryBalances.SingleAsync();
         var reservation = await context.StockReservations.SingleAsync();
         Assert.Equal("Cancelled", cancelled.Status);
-        Assert.Equal("Draft", (await context.SalesOrders.SingleAsync()).Status);
+        Assert.Equal("Approved", (await context.SalesOrders.SingleAsync()).Status);
         Assert.Equal(8m, balance.QuantityOnHand);
         Assert.Equal(0m, balance.QuantityReserved);
         Assert.Equal(0m, reservation.ReservedQuantity);
@@ -134,7 +139,7 @@ public sealed class OutboundServiceTests
     {
         await using var context = await CreateSeededContextAsync();
         var service = new OutboundService(context);
-        var order = await CreateOrderAsync(service, quantity: 2);
+        var order = await CreateApprovedOrderAsync(service, quantity: 2);
         var confirmed = await service.ConfirmOrderAsync(
             order.SalesOrderId,
             new ConfirmOutboundOrderRequest(
@@ -144,6 +149,7 @@ public sealed class OutboundServiceTests
             CancellationToken.None);
         var deliveryId = Assert.Single(confirmed.Deliveries).DeliveryId;
         await service.PrepareDeliveryAsync(deliveryId, CancellationToken.None);
+        await SavePassingQualityInspectionAsync(service, context, deliveryId);
         await service.ShipDeliveryAsync(deliveryId, new ShipOutboundDeliveryRequest(null), CancellationToken.None);
 
         var exception = await Record.ExceptionAsync(() => service.ShipDeliveryAsync(
@@ -186,7 +192,7 @@ public sealed class OutboundServiceTests
         });
         await context.SaveChangesAsync();
         var service = new OutboundService(context);
-        var order = await CreateOrderAsync(service, quantity: 2);
+        var order = await CreateApprovedOrderAsync(service, quantity: 2);
 
         var exception = await Record.ExceptionAsync(() => service.ConfirmOrderAsync(
             order.SalesOrderId,
@@ -216,6 +222,114 @@ public sealed class OutboundServiceTests
         Assert.Empty(await context.InventoryTransactions.ToListAsync());
     }
 
+    [Fact]
+    public async Task DraftOrderMustBeApprovedBeforeStockCanBeReserved()
+    {
+        await using var context = await CreateSeededContextAsync();
+        var service = new OutboundService(context);
+        var order = await CreateOrderAsync(service, quantity: 2);
+
+        var exception = await Record.ExceptionAsync(() => service.ConfirmOrderAsync(
+            order.SalesOrderId,
+            new ConfirmOutboundOrderRequest(
+                1,
+                null,
+                [new OutboundAllocationRequest(order.Lines[0].SalesOrderDetailId, 1, 1, 2)]),
+            CancellationToken.None));
+
+        AssertOutboundError(exception, 409);
+        Assert.Empty(await context.Deliveries.ToListAsync());
+        Assert.Empty(await context.StockReservations.ToListAsync());
+        var approved = await service.ApproveOrderAsync(order.SalesOrderId, null, CancellationToken.None);
+        Assert.Equal("Approved", approved.Status);
+        Assert.Equal("SalesOrderApproved", (await context.AuditLogs.SingleAsync()).ActionName);
+    }
+
+    [Fact]
+    public async Task FailedOutboundQualityInspection_BlocksIssuePosting()
+    {
+        await using var context = await CreateSeededContextAsync();
+        var service = new OutboundService(context);
+        var order = await CreateApprovedOrderAsync(service, quantity: 2);
+        var confirmed = await service.ConfirmOrderAsync(
+            order.SalesOrderId,
+            new ConfirmOutboundOrderRequest(
+                1,
+                null,
+                [new OutboundAllocationRequest(order.Lines[0].SalesOrderDetailId, 1, 1, 2)]),
+            CancellationToken.None);
+        var deliveryId = Assert.Single(confirmed.Deliveries).DeliveryId;
+        await service.PrepareDeliveryAsync(deliveryId, CancellationToken.None);
+        var deliveryDetail = await context.DeliveryDetails.SingleAsync();
+        await service.SaveDeliveryQualityInspectionAsync(
+            deliveryId,
+            new SaveOutboundDeliveryQualityInspectionRequest(
+                null,
+                null,
+                [new SaveOutboundDeliveryQualityCheckRequest(
+                    deliveryDetail.DeliveryDetailId,
+                    "Visual inspection",
+                    "Fail",
+                    "Damaged")]),
+            CancellationToken.None);
+
+        var exception = await Record.ExceptionAsync(() => service.ShipDeliveryAsync(
+            deliveryId,
+            new ShipOutboundDeliveryRequest(null),
+            CancellationToken.None));
+
+        AssertOutboundError(exception, 409);
+        Assert.Empty(await context.InventoryTransactions.ToListAsync());
+        Assert.Equal(8m, (await context.InventoryBalances.SingleAsync()).QuantityOnHand);
+        Assert.Equal(4m, (await context.InventoryBalances.SingleAsync()).QuantityReserved);
+    }
+
+    [Fact]
+    public async Task OptionsIncludeAddressesGroupedUnderActiveCustomer()
+    {
+        await using var context = await CreateSeededContextAsync();
+        context.Customers.Add(new Customer
+        {
+            CustomerId = 2,
+            CustomerCode = "CUS-INACTIVE",
+            CustomerName = "Inactive Test Customer",
+            CustomerTypeId = 1,
+            IsActive = false
+        });
+        context.CustomerAddresses.AddRange(
+            new CustomerAddress
+            {
+                AddressId = 1,
+                CustomerId = 1,
+                AddressLine = "Default address",
+                IsDefault = true
+            },
+            new CustomerAddress
+            {
+                AddressId = 2,
+                CustomerId = 1,
+                AddressLine = "Other address"
+            },
+            new CustomerAddress
+            {
+                AddressId = 3,
+                CustomerId = 2,
+                AddressLine = "Inactive customer's address",
+                IsDefault = true
+            });
+        await context.SaveChangesAsync();
+        var service = new OutboundService(context);
+
+        var options = await service.GetOptionsAsync(CancellationToken.None);
+
+        var customer = Assert.Single(options.Customers);
+        Assert.Equal(1, customer.CustomerId);
+        Assert.Equal(2, customer.Addresses.Count);
+        Assert.Equal("Default address", customer.Addresses[0].AddressLine);
+        Assert.True(customer.Addresses[0].IsDefault);
+        Assert.Equal(new[] { 1, 2 }, customer.Addresses.Select(address => address.AddressId));
+    }
+
     private static async Task<OutboundOrderResponse> CreateOrderAsync(OutboundService service, decimal quantity)
     {
         return await service.CreateOrderAsync(
@@ -231,6 +345,35 @@ public sealed class OutboundServiceTests
                     Quantity: quantity,
                     UnitPrice: 12.5m,
                     DiscountAmount: 0)]),
+            CancellationToken.None);
+    }
+
+    private static async Task<OutboundOrderResponse> CreateApprovedOrderAsync(
+        OutboundService service,
+        decimal quantity)
+    {
+        var order = await CreateOrderAsync(service, quantity);
+        return await service.ApproveOrderAsync(order.SalesOrderId, null, CancellationToken.None);
+    }
+
+    private static async Task SavePassingQualityInspectionAsync(
+        OutboundService service,
+        CommercialWmsDbContext context,
+        long deliveryId)
+    {
+        var details = await context.DeliveryDetails
+            .Where(item => item.DeliveryId == deliveryId)
+            .ToListAsync();
+        await service.SaveDeliveryQualityInspectionAsync(
+            deliveryId,
+            new SaveOutboundDeliveryQualityInspectionRequest(
+                null,
+                null,
+                details.Select(item => new SaveOutboundDeliveryQualityCheckRequest(
+                    item.DeliveryDetailId,
+                    "Visual inspection",
+                    "Pass",
+                    null)).ToArray()),
             CancellationToken.None);
     }
 

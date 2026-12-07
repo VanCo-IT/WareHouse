@@ -1,18 +1,31 @@
 using CommercialWms.Api.Contracts.Outbound;
+using CommercialWms.Api.Entities;
 using CommercialWms.Api.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CommercialWms.Api.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/outbound")]
-public sealed class OutboundController(IOutboundService outboundService) : ControllerBase
+public sealed class OutboundController(
+    IOutboundService outboundService,
+    WarehouseScopeAuthorizationService warehouseAuthorization) : ControllerBase
 {
     [HttpGet("options")]
     [ProducesResponseType(typeof(OutboundOptionsResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<OutboundOptionsResponse>> GetOptions(CancellationToken cancellationToken)
     {
-        return await Run(() => outboundService.GetOptionsAsync(cancellationToken));
+        var warehouseScope = warehouseAuthorization.IsAdmin(User)
+            ? null
+            : warehouseAuthorization.GetWarehouseIds(User);
+        if (warehouseScope is { Length: 0 })
+        {
+            return Forbid();
+        }
+
+        return await Run(() => outboundService.GetOptionsAsync(cancellationToken, warehouseScope));
     }
 
     [HttpGet("availability")]
@@ -24,6 +37,10 @@ public sealed class OutboundController(IOutboundService outboundService) : Contr
         [FromQuery] int unitId,
         CancellationToken cancellationToken)
     {
+        if (!warehouseAuthorization.HasWarehouseRole(User, warehouseId))
+        {
+            return Forbid();
+        }
         return await Run(() => outboundService.GetAvailableStockAsync(
             warehouseId,
             productId,
@@ -41,12 +58,21 @@ public sealed class OutboundController(IOutboundService outboundService) : Contr
         [FromQuery] int pageSize = 25,
         CancellationToken cancellationToken = default)
     {
+        var warehouseScope = warehouseAuthorization.IsAdmin(User)
+            ? null
+            : warehouseAuthorization.GetWarehouseIds(User);
+        if (warehouseScope is { Length: 0 })
+        {
+            return Forbid();
+        }
         return await Run(() => outboundService.GetOrdersAsync(
             search,
             status,
             page,
             pageSize,
-            cancellationToken));
+            cancellationToken,
+            warehouseScope,
+            warehouseAuthorization.GetEmployeeId(User)));
     }
 
     [HttpGet("orders/{id:long}")]
@@ -56,6 +82,10 @@ public sealed class OutboundController(IOutboundService outboundService) : Contr
         long id,
         CancellationToken cancellationToken)
     {
+        if (!await warehouseAuthorization.CanAccessOrderAsync(User, id, cancellationToken))
+        {
+            return NotFound();
+        }
         return await Run(() => outboundService.GetOrderAsync(id, cancellationToken));
     }
 
@@ -67,15 +97,43 @@ public sealed class OutboundController(IOutboundService outboundService) : Contr
         [FromBody] CreateOutboundOrderRequest request,
         CancellationToken cancellationToken)
     {
+        if (!warehouseAuthorization.HasAnyWarehouseRole(
+                User,
+                WarehouseAssignmentRoles.Manager,
+                WarehouseAssignmentRoles.Staff))
+        {
+            return Forbid();
+        }
         try
         {
-            var response = await outboundService.CreateOrderAsync(request, cancellationToken);
+            var response = await outboundService.CreateOrderAsync(
+                request with { CreatedByEmployeeId = warehouseAuthorization.GetEmployeeId(User) },
+                cancellationToken);
             return CreatedAtAction(nameof(GetOrder), new { id = response.SalesOrderId }, response);
         }
         catch (OutboundOperationException exception)
         {
             return ToProblem(exception);
         }
+    }
+
+    [HttpPost("orders/{id:long}/approve")]
+    [ProducesResponseType(typeof(OutboundOrderResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<OutboundOrderResponse>> ApproveOrder(
+        long id,
+        CancellationToken cancellationToken)
+    {
+        if (!warehouseAuthorization.IsAdmin(User))
+        {
+            return Forbid();
+        }
+
+        return await Run(() => outboundService.ApproveOrderAsync(
+            id,
+            warehouseAuthorization.GetEmployeeId(User),
+            cancellationToken));
     }
 
     [HttpPost("orders/{id:long}/confirm")]
@@ -88,7 +146,21 @@ public sealed class OutboundController(IOutboundService outboundService) : Contr
         [FromBody] ConfirmOutboundOrderRequest request,
         CancellationToken cancellationToken)
     {
-        return await Run(() => outboundService.ConfirmOrderAsync(id, request, cancellationToken));
+        if (!await warehouseAuthorization.CanAccessOrderAsync(User, id, cancellationToken)
+            || !warehouseAuthorization.HasWarehouseRole(
+                User,
+                request.WarehouseId,
+                WarehouseAssignmentRoles.Manager,
+                WarehouseAssignmentRoles.Staff))
+        {
+            return NotFound();
+        }
+        var employeeId = warehouseAuthorization.GetEmployeeId(User);
+        return await Run(() => outboundService.ConfirmOrderAsync(
+            id,
+            request with { AllocatedByEmployeeId = employeeId },
+            cancellationToken,
+            employeeId));
     }
 
     [HttpPost("orders/{id:long}/cancel")]
@@ -99,6 +171,11 @@ public sealed class OutboundController(IOutboundService outboundService) : Contr
         long id,
         CancellationToken cancellationToken)
     {
+        if (!await warehouseAuthorization.CanAccessOrderAsync(User, id, cancellationToken)
+            || !warehouseAuthorization.HasAnyWarehouseRole(User, WarehouseAssignmentRoles.Manager))
+        {
+            return NotFound();
+        }
         return await Run(() => outboundService.CancelOrderAsync(id, cancellationToken));
     }
 
@@ -112,12 +189,20 @@ public sealed class OutboundController(IOutboundService outboundService) : Contr
         [FromQuery] int pageSize = 25,
         CancellationToken cancellationToken = default)
     {
+        var warehouseScope = warehouseAuthorization.IsAdmin(User)
+            ? null
+            : warehouseAuthorization.GetWarehouseIds(User);
+        if (warehouseScope is { Length: 0 })
+        {
+            return Forbid();
+        }
         return await Run(() => outboundService.GetDeliveriesAsync(
             search,
             status,
             page,
             pageSize,
-            cancellationToken));
+            cancellationToken,
+            warehouseScope));
     }
 
     [HttpGet("deliveries/{id:long}")]
@@ -127,6 +212,10 @@ public sealed class OutboundController(IOutboundService outboundService) : Contr
         long id,
         CancellationToken cancellationToken)
     {
+        if (!await warehouseAuthorization.CanAccessDeliveryAsync(User, id, cancellationToken))
+        {
+            return NotFound();
+        }
         return await Run(() => outboundService.GetDeliveryAsync(id, cancellationToken));
     }
 
@@ -138,7 +227,45 @@ public sealed class OutboundController(IOutboundService outboundService) : Contr
         long id,
         CancellationToken cancellationToken)
     {
-        return await Run(() => outboundService.PrepareDeliveryAsync(id, cancellationToken));
+        if (!await warehouseAuthorization.CanAccessDeliveryAsync(
+                User,
+                id,
+                cancellationToken,
+                WarehouseAssignmentRoles.Manager,
+                WarehouseAssignmentRoles.Staff))
+        {
+            return NotFound();
+        }
+        return await Run(() => outboundService.PrepareDeliveryAsync(
+            id,
+            cancellationToken,
+            warehouseAuthorization.GetEmployeeId(User)));
+    }
+
+    [HttpPut("deliveries/{id:long}/quality-inspection")]
+    [ProducesResponseType(typeof(OutboundDeliveryResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<OutboundDeliveryResponse>> SaveDeliveryQualityInspection(
+        long id,
+        [FromBody] SaveOutboundDeliveryQualityInspectionRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!await warehouseAuthorization.CanAccessDeliveryAsync(
+                User,
+                id,
+                cancellationToken,
+                WarehouseAssignmentRoles.Manager,
+                WarehouseAssignmentRoles.QualityControl))
+        {
+            return NotFound();
+        }
+
+        return await Run(() => outboundService.SaveDeliveryQualityInspectionAsync(
+            id,
+            request with { InspectorEmployeeId = warehouseAuthorization.GetEmployeeId(User) },
+            cancellationToken));
     }
 
     [HttpPost("deliveries/{id:long}/ship")]
@@ -151,7 +278,19 @@ public sealed class OutboundController(IOutboundService outboundService) : Contr
         [FromBody] ShipOutboundDeliveryRequest request,
         CancellationToken cancellationToken)
     {
-        return await Run(() => outboundService.ShipDeliveryAsync(id, request, cancellationToken));
+        if (!await warehouseAuthorization.CanAccessDeliveryAsync(
+                User,
+                id,
+                cancellationToken,
+                WarehouseAssignmentRoles.Manager,
+                WarehouseAssignmentRoles.Staff))
+        {
+            return NotFound();
+        }
+        return await Run(() => outboundService.ShipDeliveryAsync(
+            id,
+            request with { ShippedByEmployeeId = warehouseAuthorization.GetEmployeeId(User) },
+            cancellationToken));
     }
 
     [HttpPost("deliveries/{id:long}/delivered")]
@@ -162,7 +301,19 @@ public sealed class OutboundController(IOutboundService outboundService) : Contr
         long id,
         CancellationToken cancellationToken)
     {
-        return await Run(() => outboundService.MarkDeliveredAsync(id, cancellationToken));
+        if (!await warehouseAuthorization.CanAccessDeliveryAsync(
+                User,
+                id,
+                cancellationToken,
+                WarehouseAssignmentRoles.Manager,
+                WarehouseAssignmentRoles.Staff))
+        {
+            return NotFound();
+        }
+        return await Run(() => outboundService.MarkDeliveredAsync(
+            id,
+            cancellationToken,
+            warehouseAuthorization.GetEmployeeId(User)));
     }
 
     [HttpPost("deliveries/{id:long}/cancel")]
@@ -173,7 +324,18 @@ public sealed class OutboundController(IOutboundService outboundService) : Contr
         long id,
         CancellationToken cancellationToken)
     {
-        return await Run(() => outboundService.CancelDeliveryAsync(id, cancellationToken));
+        if (!await warehouseAuthorization.CanAccessDeliveryAsync(
+                User,
+                id,
+                cancellationToken,
+                WarehouseAssignmentRoles.Manager))
+        {
+            return NotFound();
+        }
+        return await Run(() => outboundService.CancelDeliveryAsync(
+            id,
+            cancellationToken,
+            warehouseAuthorization.GetEmployeeId(User)));
     }
 
     private async Task<ActionResult<T>> Run<T>(Func<Task<T>> operation)

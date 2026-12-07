@@ -3,6 +3,7 @@ using CommercialWms.Api.Contracts.WarehouseBins;
 using CommercialWms.Api.Contracts.Warehouses;
 using CommercialWms.Api.Data;
 using CommercialWms.Api.Entities;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,6 +20,11 @@ public sealed class WarehousesController(CommercialWmsDbContext dbContext) : Con
         CancellationToken cancellationToken)
     {
         var warehouses = dbContext.Warehouses.AsNoTracking();
+        if (!User.IsInRole(SystemRoles.Admin))
+        {
+            var warehouseIds = GetWarehouseScopeIds();
+            warehouses = warehouses.Where(warehouse => warehouseIds.Contains(warehouse.WarehouseId));
+        }
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = query.Search.Trim();
@@ -50,9 +56,14 @@ public sealed class WarehousesController(CommercialWmsDbContext dbContext) : Con
         int id,
         CancellationToken cancellationToken)
     {
+        var isAdmin = User.IsInRole(SystemRoles.Admin);
+        var scopedWarehouseIds = isAdmin ? Array.Empty<int>() : GetWarehouseScopeIds();
         var warehouse = await dbContext.Warehouses
             .AsNoTracking()
-            .SingleOrDefaultAsync(item => item.WarehouseId == id, cancellationToken);
+            .SingleOrDefaultAsync(
+                item => item.WarehouseId == id
+                    && (isAdmin || scopedWarehouseIds.Contains(item.WarehouseId)),
+                cancellationToken);
 
         return warehouse is null ? NotFound() : Ok(ToResponse(warehouse));
     }
@@ -64,9 +75,14 @@ public sealed class WarehousesController(CommercialWmsDbContext dbContext) : Con
         int id,
         CancellationToken cancellationToken)
     {
+        var isAdmin = User.IsInRole(SystemRoles.Admin);
+        var scopedWarehouseIds = isAdmin ? Array.Empty<int>() : GetWarehouseScopeIds();
         var warehouse = await dbContext.Warehouses
             .AsNoTracking()
-            .SingleOrDefaultAsync(item => item.WarehouseId == id, cancellationToken);
+            .SingleOrDefaultAsync(
+                item => item.WarehouseId == id
+                    && (isAdmin || scopedWarehouseIds.Contains(item.WarehouseId)),
+                cancellationToken);
         if (warehouse is null)
         {
             return NotFound();
@@ -141,6 +157,7 @@ public sealed class WarehousesController(CommercialWmsDbContext dbContext) : Con
     }
 
     [HttpPost]
+    [Authorize(Roles = SystemRoles.Admin)]
     [ProducesResponseType(typeof(WarehouseResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<WarehouseResponse>> CreateWarehouse(
@@ -183,6 +200,7 @@ public sealed class WarehousesController(CommercialWmsDbContext dbContext) : Con
     }
 
     [HttpPut("{id:int}")]
+    [Authorize(Roles = SystemRoles.Admin)]
     [ProducesResponseType(typeof(WarehouseResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -227,6 +245,7 @@ public sealed class WarehousesController(CommercialWmsDbContext dbContext) : Con
     }
 
     [HttpDelete("{id:int}")]
+    [Authorize(Roles = SystemRoles.Admin)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -280,7 +299,9 @@ public sealed class WarehousesController(CommercialWmsDbContext dbContext) : Con
             warehouse.WarehouseCode,
             warehouse.WarehouseName,
             warehouse.Address,
-            warehouse.IsActive);
+            warehouse.IsActive,
+            warehouse.ParentWarehouseId,
+            warehouse.WarehouseType);
     }
 
     private static WarehouseBinResponse ToBinResponse(WarehouseBin bin)
@@ -298,4 +319,13 @@ public sealed class WarehousesController(CommercialWmsDbContext dbContext) : Con
         return WarehouseControllerHelpers.InUseConflict(
             "The warehouse cannot be deleted while it has storage locations or operational records.");
     }
+
+    private int[] GetWarehouseScopeIds() =>
+        User.FindAll("warehouse_scope")
+            .Select(claim => int.TryParse(claim.Value.Split(':', 2)[0], out var warehouseId)
+                ? warehouseId
+                : 0)
+            .Where(warehouseId => warehouseId > 0)
+            .Distinct()
+            .ToArray();
 }

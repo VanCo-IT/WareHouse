@@ -113,7 +113,7 @@ public sealed class InventoryServiceTests
         Assert.Equal(1, transferOut.BinId);
         Assert.Equal(2, transferIn.BinId);
         Assert.Equal(1, transferOut.WarehouseId);
-        Assert.Equal(2, transferIn.WarehouseId);
+        Assert.Equal(1, transferIn.WarehouseId);
         Assert.Equal("InventoryTransfer", transferOut.ReferenceType);
         Assert.Equal("InventoryTransfer", transferIn.ReferenceType);
         Assert.Equal(transferOut.TransactionId, transferOut.ReferenceId);
@@ -144,6 +144,29 @@ public sealed class InventoryServiceTests
 
         AssertInventoryError(exception, 400);
         Assert.Equal(10m, (await context.InventoryBalances.SingleAsync(item => item.BinId == 1)).QuantityOnHand);
+        Assert.Empty(await context.InventoryTransactions.ToListAsync());
+    }
+
+    [Fact]
+    public async Task TransferAcrossWarehouses_IsRejectedWithoutChanges()
+    {
+        await using var context = await CreateSeededContextAsync();
+        var service = new InventoryService(context);
+
+        var exception = await Record.ExceptionAsync(() => service.CreateTransferAsync(
+            new CreateInventoryTransferRequest
+            {
+                LotId = 1,
+                SourceBinId = 1,
+                DestinationBinId = 3,
+                Quantity = 1,
+                Reason = "Cross-warehouse move"
+            },
+            CancellationToken.None));
+
+        AssertInventoryError(exception, 400);
+        Assert.Equal(new[] { 10m, 4m }, (await context.InventoryBalances.OrderBy(item => item.BinId).ToListAsync())
+            .Select(item => item.QuantityOnHand));
         Assert.Empty(await context.InventoryTransactions.ToListAsync());
     }
 
@@ -204,19 +227,24 @@ public sealed class InventoryServiceTests
             });
         context.WarehouseZones.AddRange(
             new WarehouseZone { ZoneId = 1, WarehouseId = 1, ZoneCode = "Z1", ZoneName = "Zone One" },
-            new WarehouseZone { ZoneId = 2, WarehouseId = 2, ZoneCode = "Z2", ZoneName = "Zone Two" });
+            new WarehouseZone { ZoneId = 2, WarehouseId = 1, ZoneCode = "Z2", ZoneName = "Zone Two" },
+            new WarehouseZone { ZoneId = 3, WarehouseId = 2, ZoneCode = "Z3", ZoneName = "Zone Three" });
         context.WarehouseAisles.AddRange(
             new WarehouseAisle { AisleId = 1, ZoneId = 1, AisleCode = "A1" },
-            new WarehouseAisle { AisleId = 2, ZoneId = 2, AisleCode = "A2" });
+            new WarehouseAisle { AisleId = 2, ZoneId = 2, AisleCode = "A2" },
+            new WarehouseAisle { AisleId = 3, ZoneId = 3, AisleCode = "A3" });
         context.WarehouseRacks.AddRange(
             new WarehouseRack { RackId = 1, AisleId = 1, RackCode = "R1" },
-            new WarehouseRack { RackId = 2, AisleId = 2, RackCode = "R2" });
+            new WarehouseRack { RackId = 2, AisleId = 2, RackCode = "R2" },
+            new WarehouseRack { RackId = 3, AisleId = 3, RackCode = "R3" });
         context.WarehouseShelves.AddRange(
             new WarehouseShelf { ShelfId = 1, RackId = 1, ShelfCode = "S1" },
-            new WarehouseShelf { ShelfId = 2, RackId = 2, ShelfCode = "S2" });
+            new WarehouseShelf { ShelfId = 2, RackId = 2, ShelfCode = "S2" },
+            new WarehouseShelf { ShelfId = 3, RackId = 3, ShelfCode = "S3" });
         context.WarehouseBins.AddRange(
             new WarehouseBin { BinId = 1, ShelfId = 1, BinCode = "B1", IsActive = true },
-            new WarehouseBin { BinId = 2, ShelfId = 2, BinCode = "B2", IsActive = true });
+            new WarehouseBin { BinId = 2, ShelfId = 2, BinCode = "B2", IsActive = true },
+            new WarehouseBin { BinId = 3, ShelfId = 3, BinCode = "B3", IsActive = true });
         context.Countries.Add(new Country
         {
             CountryId = 1,

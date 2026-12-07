@@ -10,7 +10,7 @@ public sealed class SalesOrderConfiguration : IEntityTypeConfiguration<SalesOrde
     {
         builder.ToTable("SalesOrders", tableBuilder =>
         {
-            tableBuilder.HasCheckConstraint("CK_SalesOrders_Status", "(([Status]='Cancelled' OR [Status]='Delivered' OR [Status]='PartiallyDelivered' OR [Status]='Confirmed' OR [Status]='Draft'))");
+            tableBuilder.HasCheckConstraint("CK_SalesOrders_Status", "(([Status]='Cancelled' OR [Status]='Delivered' OR [Status]='PartiallyDelivered' OR [Status]='Confirmed' OR [Status]='Approved' OR [Status]='Draft'))");
         });
         builder.HasKey(x => x.SalesOrderId);
 

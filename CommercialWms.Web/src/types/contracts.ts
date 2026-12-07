@@ -253,6 +253,8 @@ export interface WarehouseResponse {
   warehouseName: string
   address: string
   isActive: boolean
+  parentWarehouseId: number | null
+  warehouseType: 'Unclassified' | 'Central' | 'Branch'
 }
 
 export interface WarehouseCreateRequest {
@@ -473,6 +475,7 @@ export interface GoodsReceiptDetailResponse {
   receivedQuantity: number
   acceptedQuantity: number
   rejectedQuantity: number
+  heldQuantity: number
 }
 
 export interface QualityInspectionCheckResponse {
@@ -510,6 +513,7 @@ export interface GoodsReceiptResponse {
   note: string | null
   lines: GoodsReceiptDetailResponse[]
   qualityInspection: QualityInspectionResponse | null
+  inspectionHistory: QualityInspectionResponse[]
 }
 
 export interface CreateGoodsReceiptRequest {
@@ -666,6 +670,62 @@ export interface OutboundAddressOptionResponse {
   isDefault: boolean
 }
 
+export interface CustomerTypeResponse {
+  customerTypeId: number
+  typeCode: string
+  typeName: string
+}
+
+export interface CustomerTypeCreateRequest {
+  typeCode: string
+  typeName: string
+}
+
+export type CustomerTypeUpdateRequest = CustomerTypeCreateRequest
+
+export interface CustomerResponse {
+  customerId: number
+  customerCode: string
+  customerName: string
+  customerTypeId: number
+  customerTypeCode: string
+  customerTypeName: string
+  taxCode: string | null
+  phone: string | null
+  email: string | null
+  isActive: boolean
+}
+
+export interface CustomerCreateRequest {
+  customerCode: string
+  customerName: string
+  customerTypeId: number
+  taxCode: string | null
+  phone: string | null
+  email: string | null
+  isActive: boolean
+}
+
+export type CustomerUpdateRequest = CustomerCreateRequest
+
+export interface CustomerAddressResponse {
+  addressId: number
+  customerId: number
+  addressLine: string
+  province: string | null
+  district: string | null
+  isDefault: boolean
+}
+
+export interface CustomerAddressCreateRequest {
+  addressLine: string
+  province: string | null
+  district: string | null
+  isDefault: boolean
+}
+
+export type CustomerAddressUpdateRequest = CustomerAddressCreateRequest
+
 export interface OutboundCurrencyOptionResponse {
   currencyId: number
   currencyCode: string
@@ -710,6 +770,104 @@ export interface OutboundAvailableStockResponse {
   quantityReserved: number
   quantityAvailable: number
   quantityAvailableInOrderUnit: number
+}
+
+export interface ExternalDispatchCreateRequest {
+  warehouseId: number
+  recipientName: string
+  recipientAddress: string
+  reason: string
+  lines: ExternalDispatchCreateLineRequest[]
+}
+
+export interface ExternalDispatchCreateLineRequest {
+  productId: number
+  unitId: number
+  lotId: number
+  binId: number
+  plannedQuantity: number
+}
+
+export interface ExternalDispatchListItemResponse {
+  externalDispatchId: number
+  dispatchNumber: string
+  warehouseId: number
+  warehouseCode: string
+  recipientName: string
+  status: string
+  createdAt: string
+  lineCount: number
+}
+
+export interface ExternalDispatchResponse extends ExternalDispatchListItemResponse {
+  warehouseName: string
+  recipientAddress: string
+  reason: string
+  createdByEmployeeId: number | null
+  approvedAt: string | null
+  approvedByEmployeeId: number | null
+  shippedAt: string | null
+  shippedByEmployeeId: number | null
+  deliveredAt: string | null
+  deliveredByEmployeeId: number | null
+  lines: ExternalDispatchLineResponse[]
+  inspectionHistory: ExternalDispatchQualityInspectionResponse[]
+}
+
+export interface ExternalDispatchLineResponse {
+  externalDispatchDetailId: number
+  productId: number
+  sku: string
+  productName: string
+  unitId: number
+  unitCode: string
+  lotId: number
+  lotCode: string
+  binId: number
+  binCode: string
+  plannedQuantity: number
+  qcPassedQuantity: number | null
+  actualShippedQuantity: number | null
+}
+
+export interface ShipExternalDispatchRequest {
+  lines: Array<{
+    externalDispatchDetailId: number
+    actualShippedQuantity: number
+  }>
+}
+
+export interface ExternalDispatchQualityInspectionResponse {
+  externalDispatchQualityInspectionId: number
+  inspectionNumber: string
+  inspectedAt: string
+  inspectorEmployeeId: number | null
+  result: string
+  note: string | null
+  checks: ExternalDispatchQualityCheckResponse[]
+}
+
+export interface ExternalDispatchQualityCheckResponse {
+  externalDispatchQualityInspectionDetailId: number
+  externalDispatchDetailId: number
+  checkName: string
+  result: string
+  qcPassedQuantity: number | null
+  note: string | null
+}
+
+export interface SaveExternalDispatchQualityInspectionRequest {
+  inspectorEmployeeId: number | null
+  note: string | null
+  checks: SaveExternalDispatchQualityCheckRequest[]
+}
+
+export interface SaveExternalDispatchQualityCheckRequest {
+  externalDispatchDetailId: number
+  checkName: string
+  result: 'Pass' | 'Fail' | 'Pending' | 'NotApplicable'
+  qcPassedQuantity: number
+  note: string | null
 }
 
 export interface OutboundOrderListItemResponse {
@@ -796,6 +954,25 @@ export interface OutboundDeliveryResponse {
   shippedAt: string | null
   status: string
   lines: OutboundDeliveryLineResponse[]
+  inspectionHistory: OutboundDeliveryQualityInspectionResponse[]
+}
+
+export interface OutboundDeliveryQualityInspectionResponse {
+  deliveryQualityInspectionId: number
+  inspectionNumber: string
+  inspectedAt: string
+  inspectorEmployeeId: number | null
+  result: string
+  note: string | null
+  checks: OutboundDeliveryQualityCheckResponse[]
+}
+
+export interface OutboundDeliveryQualityCheckResponse {
+  deliveryQualityInspectionDetailId: number
+  deliveryDetailId: number
+  checkName: string
+  result: string
+  note: string | null
 }
 
 export interface OutboundDeliveryLineResponse {
@@ -842,4 +1019,17 @@ export interface OutboundAllocationRequest {
 
 export interface ShipOutboundDeliveryRequest {
   shippedByEmployeeId: number | null
+}
+
+export interface SaveOutboundDeliveryQualityInspectionRequest {
+  inspectorEmployeeId: number | null
+  note: string | null
+  checks: SaveOutboundDeliveryQualityCheckRequest[]
+}
+
+export interface SaveOutboundDeliveryQualityCheckRequest {
+  deliveryDetailId: number
+  checkName: string
+  result: 'Pass' | 'Fail' | 'Pending' | 'NotApplicable'
+  note: string | null
 }

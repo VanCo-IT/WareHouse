@@ -93,5 +93,9 @@ public sealed class InventoryTransactionConfiguration : IEntityTypeConfiguration
             .OnDelete(DeleteBehavior.NoAction);
 
         builder.HasIndex(x => new { x.LotId, x.OccurredAt }).HasDatabaseName("IX_InventoryTransactions_Lot_Date");
+        builder.HasIndex(x => new { x.ReferenceType, x.ReferenceId, x.TransactionType })
+            .IsUnique()
+            .HasFilter("[ReferenceType] = 'ExternalDispatchDetail' AND [TransactionType] = 'Issue'")
+            .HasDatabaseName("UX_InventoryTransactions_ExternalDispatchIssue");
     }
 }

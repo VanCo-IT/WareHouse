@@ -12,7 +12,8 @@ public interface IInventoryService
         bool availableOnly,
         int page,
         int pageSize,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        int[]? warehouseScopeIds = null);
 
     Task<InventoryTransactionPageResponse> GetTransactionsAsync(
         int? warehouseId,
@@ -22,7 +23,8 @@ public interface IInventoryService
         DateOnly? toDate,
         int page,
         int pageSize,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        int[]? warehouseScopeIds = null);
 
     Task<InventoryTransactionResponse> CreateAdjustmentAsync(
         CreateInventoryAdjustmentRequest request,

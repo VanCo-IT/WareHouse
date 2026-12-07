@@ -1,5 +1,6 @@
 using System.Data;
 using System.Globalization;
+using System.Text.Json;
 using CommercialWms.Api.Contracts.Outbound;
 using CommercialWms.Api.Data;
 using CommercialWms.Api.Entities;
@@ -17,6 +18,7 @@ internal sealed class OutboundOperationException(int statusCode, string title, s
 public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboundService
 {
     private const string Draft = "Draft";
+    private const string Approved = "Approved";
     private const string Confirmed = "Confirmed";
     private const string PartiallyDelivered = "PartiallyDelivered";
     private const string Delivered = "Delivered";
@@ -34,24 +36,25 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
     private const decimal MaximumExchangeRate = 999_999_999_999.999999m;
     private const int MaximumPageSize = 100;
 
-    public async Task<OutboundOptionsResponse> GetOptionsAsync(CancellationToken cancellationToken)
+    public async Task<OutboundOptionsResponse> GetOptionsAsync(
+        CancellationToken cancellationToken,
+        int[]? warehouseScopeIds = null)
     {
-        var addresses = await dbContext.CustomerAddresses.AsNoTracking()
+        var addressRows = await dbContext.CustomerAddresses.AsNoTracking()
             .OrderByDescending(item => item.IsDefault)
             .ThenBy(item => item.AddressId)
-            .Select(item => new OutboundAddressOptionResponse(
-                item.AddressId,
-                item.AddressLine,
-                item.Province,
-                item.District,
-                item.IsDefault))
+            .Select(item => new
+            {
+                item.CustomerId,
+                Address = new OutboundAddressOptionResponse(
+                    item.AddressId,
+                    item.AddressLine,
+                    item.Province,
+                    item.District,
+                    item.IsDefault)
+            })
             .ToListAsync(cancellationToken);
-        var addressOwners = await dbContext.CustomerAddresses.AsNoTracking()
-            .Select(item => new { item.CustomerId, item.AddressId })
-            .ToListAsync(cancellationToken);
-        var addressesByCustomer = addressOwners
-            .Join(addresses, owner => owner.AddressId, address => address.AddressId,
-                (owner, address) => new { owner.CustomerId, Address = address })
+        var addressesByCustomer = addressRows
             .GroupBy(item => item.CustomerId)
             .ToDictionary(group => group.Key, group => (IReadOnlyList<OutboundAddressOptionResponse>)group
                 .Select(item => item.Address)
@@ -94,16 +97,33 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
             .OrderBy(item => item.ProductName)
             .Select(item => new { item.ProductId, item.SKU, item.ProductName })
             .ToListAsync(cancellationToken);
-        var warehouses = await dbContext.Warehouses.AsNoTracking()
-            .Where(item => item.IsActive)
+        var warehousesQuery = dbContext.Warehouses.AsNoTracking()
+            .Where(item => item.IsActive);
+        if (warehouseScopeIds is not null)
+        {
+            warehousesQuery = warehousesQuery.Where(item => warehouseScopeIds.Contains(item.WarehouseId));
+        }
+
+        var warehouses = await warehousesQuery
             .OrderBy(item => item.WarehouseName)
             .Select(item => new OutboundWarehouseOptionResponse(
                 item.WarehouseId,
                 item.WarehouseCode,
                 item.WarehouseName))
             .ToListAsync(cancellationToken);
-        var employees = await dbContext.Employees.AsNoTracking()
-            .Where(item => item.IsActive)
+        var employeesQuery = dbContext.Employees.AsNoTracking()
+            .Where(item => item.IsActive);
+        if (warehouseScopeIds is not null)
+        {
+            employeesQuery = employeesQuery.Where(employee =>
+                dbContext.WarehouseEmployees.Any(assignment =>
+                    assignment.EmployeeId == employee.EmployeeId
+                    && warehouseScopeIds.Contains(assignment.WarehouseId)
+                    && assignment.AssignedTo == null
+                    && assignment.AssignedFrom <= DateOnly.FromDateTime(DateTime.UtcNow)));
+        }
+
+        var employees = await employeesQuery
             .OrderBy(item => item.FullName)
             .Select(item => new OutboundEmployeeOptionResponse(
                 item.EmployeeId,
@@ -201,7 +221,9 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
         string? status,
         int page,
         int pageSize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int[]? warehouseScopeIds = null,
+        int? createdByEmployeeId = null)
     {
         ValidatePaging(page, pageSize);
         var query =
@@ -209,6 +231,18 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
             join customer in dbContext.Customers.AsNoTracking() on order.CustomerId equals customer.CustomerId
             join currency in dbContext.Currencies.AsNoTracking() on order.CurrencyId equals currency.CurrencyId
             select new { order, customer, currency };
+        if (warehouseScopeIds is not null)
+        {
+            query = query.Where(row =>
+                !dbContext.Deliveries.Any(delivery =>
+                    delivery.SalesOrderId == row.order.SalesOrderId
+                    && !warehouseScopeIds.Contains(delivery.WarehouseId))
+                && ((createdByEmployeeId.HasValue && row.order.CreatedByEmployeeId == createdByEmployeeId)
+                    || dbContext.Deliveries.Any(delivery =>
+                        delivery.SalesOrderId == row.order.SalesOrderId
+                        && warehouseScopeIds.Contains(delivery.WarehouseId))));
+        }
+
         if (!string.IsNullOrWhiteSpace(search))
         {
             var value = search.Trim();
@@ -449,10 +483,64 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
         return await GetOrderAsync(order.SalesOrderId, cancellationToken);
     }
 
+    public async Task<OutboundOrderResponse> ApproveOrderAsync(
+        long id,
+        int? approvedByEmployeeId,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+        var order = await dbContext.SalesOrders
+            .SingleOrDefaultAsync(item => item.SalesOrderId == id, cancellationToken)
+            ?? throw NotFound("The sales order was not found.");
+        if (order.Status != Draft)
+        {
+            throw Conflict("Only a draft sales order can be approved.");
+        }
+
+        if (!await dbContext.SalesOrderDetails.AnyAsync(
+                item => item.SalesOrderId == id,
+                cancellationToken))
+        {
+            throw Conflict("A sales order without lines cannot be approved.");
+        }
+
+        if (approvedByEmployeeId.HasValue
+            && !await dbContext.Employees.AnyAsync(
+                item => item.EmployeeId == approvedByEmployeeId && item.IsActive,
+                cancellationToken))
+        {
+            throw InvalidReference("Select an active approving employee.");
+        }
+
+        var approvedAt = DateTime.UtcNow;
+        order.Status = Approved;
+        dbContext.AuditLogs.Add(new AuditLog
+        {
+            EmployeeId = approvedByEmployeeId,
+            ActionName = "SalesOrderApproved",
+            EntityName = "SalesOrder",
+            EntityId = id.ToString(CultureInfo.InvariantCulture),
+            OldValues = JsonSerializer.Serialize(new { Status = Draft }),
+            NewValues = JsonSerializer.Serialize(new
+            {
+                Status = Approved,
+                ApprovedAt = approvedAt,
+                ApprovedByEmployeeId = approvedByEmployeeId
+            }),
+            CreatedAt = approvedAt
+        });
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return await GetOrderAsync(id, cancellationToken);
+    }
+
     public async Task<OutboundOrderResponse> ConfirmOrderAsync(
         long id,
         ConfirmOutboundOrderRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int? allocatedByEmployeeId = null)
     {
         ValidateConfirmRequest(request);
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
@@ -461,9 +549,9 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
         var order = await dbContext.SalesOrders
             .SingleOrDefaultAsync(item => item.SalesOrderId == id, cancellationToken)
             ?? throw NotFound("The sales order was not found.");
-        if (order.Status is not (Draft or PartiallyDelivered))
+        if (order.Status is not (Approved or PartiallyDelivered))
         {
-            throw Conflict("Only a draft or partially delivered order can be prepared for another delivery.");
+            throw Conflict("Only an approved or partially delivered order can be prepared for delivery.");
         }
 
         if (await dbContext.Deliveries.AnyAsync(
@@ -652,9 +740,26 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
             Status = DeliveryDraft
         };
         dbContext.Deliveries.Add(delivery);
+        var oldOrderStatus = order.Status;
         order.Status = deliveredByLine.Values.Any(quantity => quantity > 0)
             ? PartiallyDelivered
             : Confirmed;
+        var allocatedAt = DateTime.UtcNow;
+        dbContext.AuditLogs.Add(CreateOutboundAuditLog(
+            allocatedByEmployeeId ?? request.AllocatedByEmployeeId,
+            "SalesOrderStockReserved",
+            "SalesOrder",
+            id,
+            new { Status = oldOrderStatus },
+            new
+            {
+                Status = order.Status,
+                delivery.DeliveryNumber,
+                WarehouseId = request.WarehouseId,
+                AllocationCount = allocationTotals.Count,
+                Quantity = allocationTotals.Values.Sum()
+            },
+            allocatedAt));
 
         try
         {
@@ -697,7 +802,7 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
             .Where(item => item.SalesOrderId == id)
             .Select(item => item.SalesOrderDetailId)
             .ToArrayAsync(cancellationToken);
-        if (order.Status != Draft
+        if (order.Status is not (Draft or Approved)
             || await dbContext.Deliveries.AnyAsync(
                 item => item.SalesOrderId == id && item.Status != DeliveryCancelled,
                 cancellationToken)
@@ -721,13 +826,18 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
         string? status,
         int page,
         int pageSize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int[]? warehouseScopeIds = null)
     {
         ValidatePaging(page, pageSize);
         var query =
             from delivery in dbContext.Deliveries.AsNoTracking()
             join warehouse in dbContext.Warehouses.AsNoTracking() on delivery.WarehouseId equals warehouse.WarehouseId
             select new { delivery, warehouse };
+        if (warehouseScopeIds is not null)
+        {
+            query = query.Where(row => warehouseScopeIds.Contains(row.delivery.WarehouseId));
+        }
         if (!string.IsNullOrWhiteSpace(search))
         {
             var value = search.Trim();
@@ -807,6 +917,51 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
             throw Conflict("The delivery contains a line with an invalid order or lot relationship.");
         }
 
+        var inspections = await dbContext.DeliveryQualityInspections.AsNoTracking()
+            .Where(item => item.DeliveryId == id)
+            .OrderByDescending(item => item.InspectedAt)
+            .ThenByDescending(item => item.DeliveryQualityInspectionId)
+            .Select(item => new
+            {
+                item.DeliveryQualityInspectionId,
+                item.InspectionNumber,
+                item.InspectedAt,
+                item.InspectorEmployeeId,
+                item.Result,
+                item.Note
+            })
+            .ToListAsync(cancellationToken);
+        var inspectionHistory = new List<OutboundDeliveryQualityInspectionResponse>();
+        if (inspections.Count > 0)
+        {
+            var inspectionIds = inspections.Select(item => item.DeliveryQualityInspectionId).ToArray();
+            var checkRows = await dbContext.DeliveryQualityInspectionDetails.AsNoTracking()
+                .Where(item => inspectionIds.Contains(item.DeliveryQualityInspectionId))
+                .OrderBy(item => item.DeliveryQualityInspectionDetailId)
+                .Select(item => new
+                {
+                    item.DeliveryQualityInspectionId,
+                    Check = new OutboundDeliveryQualityCheckResponse(
+                        item.DeliveryQualityInspectionDetailId,
+                        item.DeliveryDetailId,
+                        item.CheckName,
+                        item.Result,
+                        item.Note)
+                })
+                .ToListAsync(cancellationToken);
+            var checksByInspection = checkRows
+                .GroupBy(item => item.DeliveryQualityInspectionId)
+                .ToDictionary(group => group.Key, group => group.Select(item => item.Check).ToArray());
+            inspectionHistory.AddRange(inspections.Select(item => new OutboundDeliveryQualityInspectionResponse(
+                item.DeliveryQualityInspectionId,
+                item.InspectionNumber,
+                item.InspectedAt,
+                item.InspectorEmployeeId,
+                item.Result,
+                item.Note,
+                checksByInspection.GetValueOrDefault(item.DeliveryQualityInspectionId, []))));
+        }
+
         return new OutboundDeliveryResponse(
             header.delivery.DeliveryId,
             header.delivery.DeliveryNumber,
@@ -820,10 +975,14 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
             header.delivery.PlannedAt,
             header.delivery.ShippedAt,
             header.delivery.Status,
-            lines);
+            lines,
+            inspectionHistory);
     }
 
-    public async Task<OutboundDeliveryResponse> PrepareDeliveryAsync(long id, CancellationToken cancellationToken)
+    public async Task<OutboundDeliveryResponse> PrepareDeliveryAsync(
+        long id,
+        CancellationToken cancellationToken,
+        int? preparedByEmployeeId = null)
     {
         var delivery = await dbContext.Deliveries
             .SingleOrDefaultAsync(item => item.DeliveryId == id, cancellationToken)
@@ -834,7 +993,126 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
         }
 
         delivery.Status = Picking;
+        var preparedAt = DateTime.UtcNow;
+        dbContext.AuditLogs.Add(CreateOutboundAuditLog(
+            preparedByEmployeeId,
+            "DeliveryPickingStarted",
+            "Delivery",
+            id,
+            new { Status = DeliveryDraft },
+            new { Status = Picking },
+            preparedAt));
         await dbContext.SaveChangesAsync(cancellationToken);
+        return await GetDeliveryAsync(id, cancellationToken);
+    }
+
+    public async Task<OutboundDeliveryResponse> SaveDeliveryQualityInspectionAsync(
+        long id,
+        SaveOutboundDeliveryQualityInspectionRequest request,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+        var delivery = await dbContext.Deliveries
+            .SingleOrDefaultAsync(item => item.DeliveryId == id, cancellationToken)
+            ?? throw NotFound("The delivery was not found.");
+        if (delivery.Status != Picking)
+        {
+            throw Conflict("Outbound quality inspection is available only while a delivery is being picked.");
+        }
+
+        if (request.InspectorEmployeeId.HasValue
+            && !await dbContext.Employees.AnyAsync(
+                item => item.EmployeeId == request.InspectorEmployeeId && item.IsActive,
+                cancellationToken))
+        {
+            throw InvalidReference("Select an active quality inspector.");
+        }
+
+        if (request.Checks is null || request.Checks.Count == 0)
+        {
+            throw InvalidInput("At least one quality check is required.");
+        }
+
+        var deliveryDetailIds = await dbContext.DeliveryDetails
+            .Where(item => item.DeliveryId == id)
+            .Select(item => item.DeliveryDetailId)
+            .ToArrayAsync(cancellationToken);
+        if (deliveryDetailIds.Length == 0)
+        {
+            throw Conflict("A delivery without lines cannot be quality inspected.");
+        }
+
+        var checks = request.Checks.Select(item => item with
+        {
+            CheckName = item.CheckName?.Trim() ?? string.Empty,
+            Result = item.Result?.Trim() ?? string.Empty,
+            Note = NormalizeOptional(item.Note)
+        }).ToArray();
+        if (checks.Any(item => !deliveryDetailIds.Contains(item.DeliveryDetailId)
+                || item.CheckName.Length == 0
+                || item.CheckName.Length > 120
+                || item.Note?.Length > 300
+                || item.Result is not ("Pass" or "Fail" or "Pending" or "NotApplicable")))
+        {
+            throw InvalidInput("Every quality check must reference a delivery line and have valid name, result, and note values.");
+        }
+
+        if (checks.GroupBy(item => (
+                item.DeliveryDetailId,
+                CheckName: item.CheckName.ToUpperInvariant()))
+            .Any(group => group.Count() > 1))
+        {
+            throw InvalidInput("A quality-check name can appear only once per delivery line and inspection.");
+        }
+
+        if (deliveryDetailIds.Any(detailId => !checks.Any(item => item.DeliveryDetailId == detailId)))
+        {
+            throw InvalidInput("Every delivery line must have at least one quality check.");
+        }
+
+        var inspectedAt = DateTime.UtcNow;
+        var inspection = new DeliveryQualityInspection
+        {
+            InspectionNumber = GenerateNumber("DQI"),
+            DeliveryId = id,
+            InspectedAt = inspectedAt,
+            InspectorEmployeeId = request.InspectorEmployeeId,
+            Result = GetDeliveryInspectionResult(checks),
+            Note = NormalizeOptional(request.Note)
+        };
+        dbContext.DeliveryQualityInspections.Add(inspection);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        foreach (var check in checks)
+        {
+            dbContext.DeliveryQualityInspectionDetails.Add(new DeliveryQualityInspectionDetail
+            {
+                DeliveryQualityInspectionId = inspection.DeliveryQualityInspectionId,
+                DeliveryDetailId = check.DeliveryDetailId,
+                CheckName = check.CheckName,
+                Result = check.Result,
+                Note = check.Note
+            });
+        }
+
+        dbContext.AuditLogs.Add(new AuditLog
+        {
+            EmployeeId = request.InspectorEmployeeId,
+            ActionName = "DeliveryQualityInspected",
+            EntityName = "Delivery",
+            EntityId = id.ToString(CultureInfo.InvariantCulture),
+            NewValues = JsonSerializer.Serialize(new
+            {
+                inspection.DeliveryQualityInspectionId,
+                inspection.InspectionNumber,
+                inspection.Result,
+                inspection.InspectedAt
+            }),
+            CreatedAt = inspectedAt
+        });
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return await GetDeliveryAsync(id, cancellationToken);
     }
 
@@ -852,6 +1130,35 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
         if (delivery.Status != Picking)
         {
             throw Conflict("Only a delivery in picking status can be shipped.");
+        }
+
+        var inspection = await dbContext.DeliveryQualityInspections
+            .Where(item => item.DeliveryId == id)
+            .OrderByDescending(item => item.InspectedAt)
+            .ThenByDescending(item => item.DeliveryQualityInspectionId)
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? throw Conflict("A quality inspection is required before shipping.");
+        if (inspection.Result != "Passed")
+        {
+            throw Conflict("The latest outbound quality inspection must pass before shipping.");
+        }
+
+        var inspectionChecks = await dbContext.DeliveryQualityInspectionDetails.AsNoTracking()
+            .Where(item => item.DeliveryQualityInspectionId == inspection.DeliveryQualityInspectionId)
+            .ToListAsync(cancellationToken);
+        var checksByDeliveryDetail = inspectionChecks
+            .GroupBy(item => item.DeliveryDetailId)
+            .ToDictionary(group => group.Key, group => group.ToArray());
+        var deliveryLineIds = await dbContext.DeliveryDetails
+            .Where(item => item.DeliveryId == id)
+            .Select(item => item.DeliveryDetailId)
+            .ToArrayAsync(cancellationToken);
+        if (deliveryLineIds.Any(detailId =>
+                !checksByDeliveryDetail.TryGetValue(detailId, out var lineChecks)
+                || lineChecks.Length == 0
+                || lineChecks.Any(item => item.Result != "Pass")))
+        {
+            throw Conflict("Every delivery line must have passing quality checks before shipping.");
         }
 
         if (request.ShippedByEmployeeId.HasValue
@@ -988,6 +1295,20 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
 
         delivery.Status = Shipped;
         delivery.ShippedAt = now;
+        dbContext.AuditLogs.Add(CreateOutboundAuditLog(
+            request.ShippedByEmployeeId,
+            "DeliveryShipped",
+            "Delivery",
+            id,
+            new { Status = Picking },
+            new
+            {
+                Status = Shipped,
+                delivery.ShippedAt,
+                IssueCount = issuePlans.Count,
+                Quantity = issuePlans.Sum(plan => plan.Quantity)
+            },
+            now));
         var orderId = detailRows[0].SalesOrderId;
         var order = await dbContext.SalesOrders
             .SingleAsync(item => item.SalesOrderId == orderId, cancellationToken);
@@ -1024,7 +1345,10 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
         return await GetDeliveryAsync(id, cancellationToken);
     }
 
-    public async Task<OutboundDeliveryResponse> MarkDeliveredAsync(long id, CancellationToken cancellationToken)
+    public async Task<OutboundDeliveryResponse> MarkDeliveredAsync(
+        long id,
+        CancellationToken cancellationToken,
+        int? deliveredByEmployeeId = null)
     {
         var delivery = await dbContext.Deliveries
             .SingleOrDefaultAsync(item => item.DeliveryId == id, cancellationToken)
@@ -1035,11 +1359,22 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
         }
 
         delivery.Status = DeliveryDelivered;
+        var deliveredAt = DateTime.UtcNow;
+        dbContext.AuditLogs.Add(CreateOutboundAuditLog(
+            deliveredByEmployeeId,
+            "DeliveryMarkedDelivered",
+            "Delivery",
+            id,
+            new { Status = Shipped },
+            new { Status = DeliveryDelivered, DeliveredAt = deliveredAt }));
         await dbContext.SaveChangesAsync(cancellationToken);
         return await GetDeliveryAsync(id, cancellationToken);
     }
 
-    public async Task<OutboundDeliveryResponse> CancelDeliveryAsync(long id, CancellationToken cancellationToken)
+    public async Task<OutboundDeliveryResponse> CancelDeliveryAsync(
+        long id,
+        CancellationToken cancellationToken,
+        int? cancelledByEmployeeId = null)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
             IsolationLevel.Serializable,
@@ -1115,7 +1450,17 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
             }
         }
 
+        var previousDeliveryStatus = delivery.Status;
         delivery.Status = DeliveryCancelled;
+        var cancelledAt = DateTime.UtcNow;
+        dbContext.AuditLogs.Add(CreateOutboundAuditLog(
+            cancelledByEmployeeId,
+            "DeliveryCancelled",
+            "Delivery",
+            id,
+            new { Status = previousDeliveryStatus },
+            new { Status = DeliveryCancelled },
+            cancelledAt));
         var order = await dbContext.SalesOrders
             .SingleAsync(item => item.SalesOrderId == delivery.SalesOrderId, cancellationToken);
         var orderLineIds = await dbContext.SalesOrderDetails
@@ -1123,7 +1468,7 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
             .Select(item => item.SalesOrderDetailId)
             .ToArrayAsync(cancellationToken);
         var shipped = await GetDeliveredQuantitiesAsync(orderLineIds, cancellationToken);
-        order.Status = shipped.Values.Any(quantity => quantity > 0) ? PartiallyDelivered : Draft;
+        order.Status = shipped.Values.Any(quantity => quantity > 0) ? PartiallyDelivered : Approved;
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return await GetDeliveryAsync(id, cancellationToken);
@@ -1250,7 +1595,46 @@ public sealed class OutboundService(CommercialWmsDbContext dbContext) : IOutboun
 
     private static bool IsOrderStatus(string status)
     {
-        return status is Draft or Confirmed or PartiallyDelivered or Delivered or Cancelled;
+        return status is Draft or Approved or Confirmed or PartiallyDelivered or Delivered or Cancelled;
+    }
+
+    private static string GetDeliveryInspectionResult(
+        IReadOnlyCollection<SaveOutboundDeliveryQualityCheckRequest> checks)
+    {
+        if (checks.Any(item => item.Result == "Fail"))
+        {
+            return "Failed";
+        }
+
+        if (checks.Any(item => item.Result == "Pending"))
+        {
+            return "Pending";
+        }
+
+        return checks.All(item => item.Result == "NotApplicable")
+            ? "Conditional"
+            : "Passed";
+    }
+
+    private static AuditLog CreateOutboundAuditLog(
+        int? employeeId,
+        string actionName,
+        string entityName,
+        long entityId,
+        object? oldValues,
+        object? newValues,
+        DateTime? createdAt = null)
+    {
+        return new AuditLog
+        {
+            EmployeeId = employeeId,
+            ActionName = actionName,
+            EntityName = entityName,
+            EntityId = entityId.ToString(CultureInfo.InvariantCulture),
+            OldValues = oldValues is null ? null : JsonSerializer.Serialize(oldValues),
+            NewValues = newValues is null ? null : JsonSerializer.Serialize(newValues),
+            CreatedAt = createdAt ?? DateTime.UtcNow
+        };
     }
 
     private static bool IsDeliveryStatus(string status)

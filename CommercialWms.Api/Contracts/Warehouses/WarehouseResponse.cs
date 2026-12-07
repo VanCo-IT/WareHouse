@@ -6,4 +6,6 @@ public sealed record WarehouseResponse(
     string WarehouseCode,
     string WarehouseName,
     string Address,
-    bool IsActive);
+    bool IsActive,
+    int? ParentWarehouseId,
+    string WarehouseType);

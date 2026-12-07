@@ -11,6 +11,9 @@ public sealed class WarehouseEmployeeConfiguration : IEntityTypeConfiguration<Wa
         builder.ToTable("WarehouseEmployees", tableBuilder =>
         {
             tableBuilder.HasCheckConstraint("CK_WarehouseEmployees_Dates", "(([AssignedTo] IS NULL OR [AssignedTo]>=[AssignedFrom]))");
+            tableBuilder.HasCheckConstraint(
+                "CK_WarehouseEmployees_Role",
+                "(([AssignmentRole]='Manager' OR [AssignmentRole]='Staff' OR [AssignmentRole]='QualityControl'))");
         });
         builder.HasKey(x => x.WarehouseEmployeeId);
 
@@ -27,6 +30,13 @@ public sealed class WarehouseEmployeeConfiguration : IEntityTypeConfiguration<Wa
             .HasColumnName("EmployeeId")
             .HasColumnType("int")
             .IsRequired(true);
+        builder.Property(x => x.AssignmentRole)
+            .HasColumnName("AssignmentRole")
+            .HasColumnType("varchar(30)")
+            .HasMaxLength(30)
+            .IsUnicode(false)
+            .HasDefaultValue(WarehouseAssignmentRoles.Staff)
+            .IsRequired(true);
         builder.Property(x => x.AssignedFrom)
             .HasColumnName("AssignedFrom")
             .HasColumnType("date")
@@ -42,6 +52,20 @@ public sealed class WarehouseEmployeeConfiguration : IEntityTypeConfiguration<Wa
             .HasConstraintName("FK_WarehouseEmployees_Warehouses")
             .OnDelete(DeleteBehavior.NoAction);
 
+        builder.HasOne<Employee>()
+            .WithMany()
+            .HasForeignKey(x => x.EmployeeId)
+            .HasConstraintName("FK_WarehouseEmployees_Employees")
+            .OnDelete(DeleteBehavior.NoAction);
+
         builder.HasIndex(x => new { x.WarehouseId, x.EmployeeId, x.AssignedFrom }).IsUnique();
+        builder.HasIndex(x => new { x.WarehouseId, x.EmployeeId })
+            .IsUnique()
+            .HasFilter("[AssignedTo] IS NULL")
+            .HasDatabaseName("UX_WarehouseEmployees_ActiveEmployee");
+        builder.HasIndex(x => x.WarehouseId)
+            .IsUnique()
+            .HasFilter("[AssignmentRole] = 'Manager' AND [AssignedTo] IS NULL")
+            .HasDatabaseName("UX_WarehouseEmployees_ActiveManager");
     }
 }

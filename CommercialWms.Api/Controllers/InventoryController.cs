@@ -1,12 +1,17 @@
 using CommercialWms.Api.Contracts.Inventory;
+using CommercialWms.Api.Entities;
 using CommercialWms.Api.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CommercialWms.Api.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/inventory")]
-public sealed class InventoryController(IInventoryService inventoryService) : ControllerBase
+public sealed class InventoryController(
+    IInventoryService inventoryService,
+    WarehouseScopeAuthorizationService warehouseAuthorization) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(InventoryStockPageResponse), StatusCodes.Status200OK)]
@@ -21,6 +26,15 @@ public sealed class InventoryController(IInventoryService inventoryService) : Co
         [FromQuery] int pageSize = 25,
         CancellationToken cancellationToken = default)
     {
+        var warehouseScope = warehouseAuthorization.IsAdmin(User)
+            ? null
+            : warehouseAuthorization.GetWarehouseIds(User);
+        if (warehouseScope is { Length: 0 }
+            || (warehouseId.HasValue && !warehouseAuthorization.HasWarehouseRole(User, warehouseId.Value))
+            || (binId.HasValue && !await warehouseAuthorization.CanAccessBinAsync(User, binId.Value, cancellationToken)))
+        {
+            return Forbid();
+        }
         return await Run(() => inventoryService.GetStockAsync(
             search,
             warehouseId,
@@ -29,7 +43,8 @@ public sealed class InventoryController(IInventoryService inventoryService) : Co
             availableOnly,
             page,
             pageSize,
-            cancellationToken));
+            cancellationToken,
+            warehouseScope));
     }
 
     [HttpGet("transactions")]
@@ -45,6 +60,14 @@ public sealed class InventoryController(IInventoryService inventoryService) : Co
         [FromQuery] int pageSize = 25,
         CancellationToken cancellationToken = default)
     {
+        var warehouseScope = warehouseAuthorization.IsAdmin(User)
+            ? null
+            : warehouseAuthorization.GetWarehouseIds(User);
+        if (warehouseScope is { Length: 0 }
+            || (warehouseId.HasValue && !warehouseAuthorization.HasWarehouseRole(User, warehouseId.Value)))
+        {
+            return Forbid();
+        }
         return await Run(() => inventoryService.GetTransactionsAsync(
             warehouseId,
             productId,
@@ -53,7 +76,8 @@ public sealed class InventoryController(IInventoryService inventoryService) : Co
             toDate,
             page,
             pageSize,
-            cancellationToken));
+            cancellationToken,
+            warehouseScope));
     }
 
     [HttpPost("adjustments")]
@@ -65,9 +89,19 @@ public sealed class InventoryController(IInventoryService inventoryService) : Co
         [FromBody] CreateInventoryAdjustmentRequest request,
         CancellationToken cancellationToken)
     {
+        if (!await warehouseAuthorization.CanAccessStockAdjustmentAsync(
+                User,
+                request.LotId,
+                request.BinId,
+                cancellationToken))
+        {
+            return Forbid();
+        }
         try
         {
-            var response = await inventoryService.CreateAdjustmentAsync(request, cancellationToken);
+            var response = await inventoryService.CreateAdjustmentAsync(
+                request with { CreatedByEmployeeId = warehouseAuthorization.GetEmployeeId(User) },
+                cancellationToken);
             return CreatedAtAction(nameof(GetTransactions), new { page = 1, pageSize = 25 }, response);
         }
         catch (InventoryOperationException exception)
@@ -85,9 +119,19 @@ public sealed class InventoryController(IInventoryService inventoryService) : Co
         [FromBody] CreateInventoryTransferRequest request,
         CancellationToken cancellationToken)
     {
+        if (!await warehouseAuthorization.CanAccessTransferAsync(
+                User,
+                request.SourceBinId,
+                request.DestinationBinId,
+                cancellationToken))
+        {
+            return Forbid();
+        }
         try
         {
-            var response = await inventoryService.CreateTransferAsync(request, cancellationToken);
+            var response = await inventoryService.CreateTransferAsync(
+                request with { CreatedByEmployeeId = warehouseAuthorization.GetEmployeeId(User) },
+                cancellationToken);
             return CreatedAtAction(nameof(GetTransactions), new { page = 1, pageSize = 25 }, response);
         }
         catch (InventoryOperationException exception)

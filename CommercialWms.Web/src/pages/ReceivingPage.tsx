@@ -498,7 +498,7 @@ function CheckInDialog({
         {error ? <ErrorBanner message={error} /> : null}
         <div className="table-scroll">
           <table className="data-table">
-            <thead><tr><th>Sản phẩm</th><th>Đặt</th><th>Thực nhận</th><th>Chấp nhận</th><th>Từ chối</th></tr></thead>
+            <thead><tr><th>Sản phẩm</th><th>Đặt</th><th>Thực nhận</th><th>Chấp nhận</th><th>Từ chối</th><th>Chờ xử lý</th></tr></thead>
             <tbody>
               {receipt.lines.map((line) => {
                 const values = quantities[line.goodsReceiptDetailId]
@@ -524,13 +524,18 @@ function CheckInDialog({
                         />
                       </td>
                     ))}
+                    <td>
+                      {formatQuantity(
+                        Number(values.received) - Number(values.accepted) - Number(values.rejected),
+                      )} {line.unitCode}
+                    </td>
                   </tr>
                 )
               })}
             </tbody>
           </table>
         </div>
-        <p className="form-help">Có thể lưu kiểm nhận trước khi phân loại hết; cần phân loại toàn bộ số thực nhận trước khi lưu kiểm tra chất lượng.</p>
+        <p className="form-help">Phần thực nhận chưa phân loại được tính là hàng chờ xử lý. Phải phân loại hết và có QC phù hợp trước khi xác nhận nhập kho.</p>
         <div className="modal-actions">
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">Hủy</button>
           <button className="btn btn-primary" disabled={saving} type="submit">{saving ? 'Đang lưu…' : 'Lưu kiểm nhận'}</button>
@@ -588,7 +593,7 @@ function QualityInspectionDialog({
   }
 
   return (
-    <Modal description="Kết quả chất lượng được lưu; chỉ kết quả Đạt mới cho phép đưa lượng chấp nhận vào tồn kho." onClose={onClose} title="Kiểm tra chất lượng" wide>
+    <Modal description="Mỗi lần kiểm tra được lưu thành lịch sử riêng. Lượng chấp nhận chỉ vào tồn khi các kiểm tra của dòng đó đều đạt." onClose={onClose} title="Kiểm tra chất lượng" wide>
       <form className="form-stack" onSubmit={(event) => void submit(event)}>
         {error ? <ErrorBanner message={error} /> : null}
         {checks.length === 0 ? <ErrorBanner message="Chưa có dòng thực nhận để kiểm tra chất lượng." /> : null}
@@ -882,7 +887,7 @@ function ReceiptDetailDialog({
         </dl>
         <div className="table-scroll">
           <table className="data-table">
-            <thead><tr><th>Sản phẩm</th><th>Đơn giá</th><th>Đặt</th><th>Đã nhận</th><th>Chấp nhận</th><th>Từ chối</th></tr></thead>
+            <thead><tr><th>Sản phẩm</th><th>Đơn giá</th><th>Đặt</th><th>Đã nhận</th><th>Chấp nhận</th><th>Từ chối</th><th>Chờ xử lý</th></tr></thead>
             <tbody>
               {receipt.lines.map((line) => (
                 <tr key={line.goodsReceiptDetailId}>
@@ -892,6 +897,7 @@ function ReceiptDetailDialog({
                   <td>{formatQuantity(line.receivedQuantity)} {line.unitCode}</td>
                   <td>{formatQuantity(line.acceptedQuantity)} {line.unitCode}</td>
                   <td>{formatQuantity(line.rejectedQuantity)} {line.unitCode}</td>
+                  <td>{formatQuantity(line.heldQuantity)} {line.unitCode}</td>
                 </tr>
               ))}
             </tbody>
@@ -899,14 +905,18 @@ function ReceiptDetailDialog({
         </div>
         <section className="receiving-inspection">
           <h3>Kiểm tra chất lượng</h3>
-          {receipt.qualityInspection ? (
+          {receipt.inspectionHistory.length > 0 ? (
             <>
-              <p>{receipt.qualityInspection.inspectionNumber} · {statusText(receipt.qualityInspection.result)}</p>
-              <ul>
-                {receipt.qualityInspection.checks.map((check) => (
-                  <li key={check.qualityInspectionDetailId}>{check.checkName}: {statusText(check.result)}{check.note ? ` — ${check.note}` : ''}</li>
-                ))}
-              </ul>
+              {receipt.inspectionHistory.map((inspection) => (
+                <div className="receiving-inspection-record" key={inspection.qualityInspectionId}>
+                  <p>{inspection.inspectionNumber} · {statusText(inspection.result)} · {new Date(inspection.inspectedAt).toLocaleString('vi-VN')}</p>
+                  <ul>
+                    {inspection.checks.map((check) => (
+                      <li key={check.qualityInspectionDetailId}>{check.checkName}: {statusText(check.result)}{check.note ? ` — ${check.note}` : ''}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
             </>
           ) : <p>Chưa có kết quả kiểm tra.</p>}
         </section>

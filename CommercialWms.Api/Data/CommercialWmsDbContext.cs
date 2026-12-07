@@ -1,12 +1,17 @@
 using CommercialWms.Api.Entities;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 
 namespace CommercialWms.Api.Data;
 
-public sealed class CommercialWmsDbContext(DbContextOptions<CommercialWmsDbContext> options) : DbContext(options)
+public sealed class CommercialWmsDbContext(
+    DbContextOptions<CommercialWmsDbContext> options)
+    : IdentityDbContext<ApplicationUser, IdentityRole<int>, int>(options)
 {
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<ApplicationUser> ApplicationUsers => Set<ApplicationUser>();
     public DbSet<Brand> Brands => Set<Brand>();
     public DbSet<Country> Countries => Set<Country>();
     public DbSet<Currency> Currencies => Set<Currency>();
@@ -17,8 +22,14 @@ public sealed class CommercialWmsDbContext(DbContextOptions<CommercialWmsDbConte
     public DbSet<CustomerType> CustomerTypes => Set<CustomerType>();
     public DbSet<Delivery> Deliveries => Set<Delivery>();
     public DbSet<DeliveryDetail> DeliveryDetails => Set<DeliveryDetail>();
+    public DbSet<DeliveryQualityInspection> DeliveryQualityInspections => Set<DeliveryQualityInspection>();
+    public DbSet<DeliveryQualityInspectionDetail> DeliveryQualityInspectionDetails => Set<DeliveryQualityInspectionDetail>();
     public DbSet<Employee> Employees => Set<Employee>();
     public DbSet<ExchangeRate> ExchangeRates => Set<ExchangeRate>();
+    public DbSet<ExternalDispatch> ExternalDispatches => Set<ExternalDispatch>();
+    public DbSet<ExternalDispatchDetail> ExternalDispatchDetails => Set<ExternalDispatchDetail>();
+    public DbSet<ExternalDispatchQualityInspection> ExternalDispatchQualityInspections => Set<ExternalDispatchQualityInspection>();
+    public DbSet<ExternalDispatchQualityInspectionDetail> ExternalDispatchQualityInspectionDetails => Set<ExternalDispatchQualityInspectionDetail>();
     public DbSet<FoodSafetyDocument> FoodSafetyDocuments => Set<FoodSafetyDocument>();
     public DbSet<GoodsReceiptDetail> GoodsReceiptDetails => Set<GoodsReceiptDetail>();
     public DbSet<GoodsReceipt> GoodsReceipts => Set<GoodsReceipt>();
@@ -54,6 +65,10 @@ public sealed class CommercialWmsDbContext(DbContextOptions<CommercialWmsDbConte
     public DbSet<Supplier> Suppliers => Set<Supplier>();
     public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
     public DbSet<Unit> Units => Set<Unit>();
+    public DbSet<WmsNotification> WmsNotifications => Set<WmsNotification>();
+    public DbSet<WmsRequest> WmsRequests => Set<WmsRequest>();
+    public DbSet<WmsRequestHistory> WmsRequestHistory => Set<WmsRequestHistory>();
+    public DbSet<WmsRequestLine> WmsRequestLines => Set<WmsRequestLine>();
     public DbSet<WarehouseAisle> WarehouseAisles => Set<WarehouseAisle>();
     public DbSet<WarehouseBin> WarehouseBins => Set<WarehouseBin>();
     public DbSet<WarehouseEmployee> WarehouseEmployees => Set<WarehouseEmployee>();
@@ -70,7 +85,29 @@ public sealed class CommercialWmsDbContext(DbContextOptions<CommercialWmsDbConte
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.ApplyConfigurationsFromAssembly(typeof(CommercialWmsDbContext).Assembly);
         base.OnModelCreating(modelBuilder);
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(CommercialWmsDbContext).Assembly);
+        modelBuilder.Entity<IdentityRole<int>>().HasData(
+            new IdentityRole<int>
+            {
+                Id = 1,
+                Name = SystemRoles.Admin,
+                NormalizedName = "ADMIN",
+                ConcurrencyStamp = "f4c4a71d-76a7-45f1-b59b-c38f17da3db2"
+            },
+            new IdentityRole<int>
+            {
+                Id = 2,
+                Name = SystemRoles.AreaManager,
+                NormalizedName = "AREAMANAGER",
+                ConcurrencyStamp = "250240bb-9939-4c48-8118-dbc2312343ba"
+            },
+            new IdentityRole<int>
+            {
+                Id = 3,
+                Name = SystemRoles.Accounting,
+                NormalizedName = "ACCOUNTING",
+                ConcurrencyStamp = "0e29784b-39ba-4637-88ac-dc1156fcbe8d"
+            });
     }
 }

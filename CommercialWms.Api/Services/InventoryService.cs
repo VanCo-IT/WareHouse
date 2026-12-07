@@ -25,7 +25,8 @@ public sealed class InventoryService(CommercialWmsDbContext dbContext) : IInvent
         bool availableOnly,
         int page,
         int pageSize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int[]? warehouseScopeIds = null)
     {
         ValidatePaging(page, pageSize);
         ValidatePositiveFilter(warehouseId, "Warehouse");
@@ -71,6 +72,11 @@ public sealed class InventoryService(CommercialWmsDbContext dbContext) : IInvent
         if (warehouseId.HasValue)
         {
             query = query.Where(row => row.WarehouseId == warehouseId.Value);
+        }
+
+        if (warehouseScopeIds is not null)
+        {
+            query = query.Where(row => warehouseScopeIds.Contains(row.WarehouseId));
         }
 
         if (productId.HasValue)
@@ -152,7 +158,8 @@ public sealed class InventoryService(CommercialWmsDbContext dbContext) : IInvent
         DateOnly? toDate,
         int page,
         int pageSize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int[]? warehouseScopeIds = null)
     {
         ValidatePaging(page, pageSize);
         ValidatePositiveFilter(warehouseId, "Warehouse");
@@ -194,6 +201,11 @@ public sealed class InventoryService(CommercialWmsDbContext dbContext) : IInvent
         if (warehouseId.HasValue)
         {
             query = query.Where(row => row.WarehouseId == warehouseId.Value);
+        }
+
+        if (warehouseScopeIds is not null)
+        {
+            query = query.Where(row => warehouseScopeIds.Contains(row.WarehouseId));
         }
 
         if (productId.HasValue)
@@ -348,6 +360,10 @@ public sealed class InventoryService(CommercialWmsDbContext dbContext) : IInvent
             ?? throw NotFound("The inventory lot was not found.");
         var sourceWarehouseId = await GetActiveBinWarehouseIdAsync(request.SourceBinId, cancellationToken);
         var destinationWarehouseId = await GetActiveBinWarehouseIdAsync(request.DestinationBinId, cancellationToken);
+        if (sourceWarehouseId != destinationWarehouseId)
+        {
+            throw InvalidInput("Inventory transfers are restricted to bin relocations within the same warehouse.");
+        }
         await ValidateEmployeeAsync(request.CreatedByEmployeeId, cancellationToken);
 
         var source = await dbContext.InventoryBalances

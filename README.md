@@ -37,13 +37,59 @@ Keep SQL-authentication credentials in User Secrets or another approved secret s
 
 `databaseA.sql` is the provided schema reference only. Do not execute it to create or update the Code First database. The application does not call `EnsureCreated`, `EnsureDeleted`, or apply migrations at startup.
 
-The existing initial migration is `20261116075251_InitialCreate`. For a new local database, verify the resolved connection string and obtain team approval before running:
+Authentication uses ASP.NET Core Identity and JWT. Configure both secrets outside Git before starting the API:
 
 ```powershell
-dotnet ef database update --project CommercialWms.Api\CommercialWms.Api.csproj --startup-project CommercialWms.Api\CommercialWms.Api.csproj
+dotnet user-secrets init --project CommercialWms.Api # Run once if the project has no UserSecretsId
+$jwtSigningKey = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+$bootstrapKey = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+dotnet user-secrets set "Authentication:Jwt:SigningKey" $jwtSigningKey --project CommercialWms.Api
+dotnet user-secrets set "Authentication:BootstrapKey" $bootstrapKey --project CommercialWms.Api
 ```
 
-This command creates or updates the database selected by the effective connection string. Do not run it against a shared or production database without approval.
+The API requires the JWT signing key at startup. The bootstrap key is optional after provisioning; if configured, it must contain at least 32 UTF-8 bytes. Apply the reviewed P1 Identity/warehouse migration manually before account bootstrap; the API does not apply migrations. Then use **Khởi tạo Admin lần đầu** on the login screen with the bootstrap key and a unique username/email plus a strong password. The endpoint only succeeds while no user is assigned the Admin role. Remove the bootstrap secret after success with `dotnet user-secrets remove "Authentication:BootstrapKey" --project CommercialWms.Api`; the endpoint then remains disabled. No default administrator password or credential is stored in source control.
+
+Administrators created this way can create employee-linked accounts from the Admin page. Identity hashes passwords; it never stores the supplied password as plaintext. Sign-in accepts either username or email. Wrong username and wrong password intentionally share one response to avoid account enumeration; disabled and locked accounts return distinct errors. Access tokens expire after 60 minutes and are kept in the current browser tab's session storage. The API revalidates the user, role and active warehouse assignments on authenticated requests. Warehouse assignments and hierarchy changes are recorded in the existing `AuditLogs` table.
+
+After the reviewed migration has been applied by an authorized operator and the API is configured for the intended `WareHouse` instance, test login without printing the token:
+
+```powershell
+$credential = Get-Credential -Message "Commercial WMS administrator"
+$password = [Net.NetworkCredential]::new("", $credential.Password).Password
+try {
+  $login = Invoke-RestMethod "http://localhost:5206/api/auth/login" -Method Post `
+    -ContentType "application/json" `
+    -Body (@{ userName = $credential.UserName; password = $password } | ConvertTo-Json)
+  Invoke-RestMethod "http://localhost:5206/api/auth/me" `
+    -Headers @{ Authorization = "Bearer $($login.accessToken)" }
+} finally {
+  Remove-Variable password, login, credential -ErrorAction SilentlyContinue
+}
+```
+
+### Development quick login
+
+Quick Login is available only in the `Development` environment when `DemoLogin:Enabled` is `true`. The four demo usernames and passwords must be supplied using .NET User Secrets; no demo passwords are committed to the repository or frontend. The login page only fills the regular login form and still authenticates through `/api/auth/login`.
+
+```powershell
+dotnet user-secrets set "DemoLogin:Enabled" "true" --project CommercialWms.Api
+dotnet user-secrets set "DemoLogin:Accounts:Administrator:UserName" "<admin-email>" --project CommercialWms.Api
+dotnet user-secrets set "DemoLogin:Accounts:Administrator:Password" "<strong-password>" --project CommercialWms.Api
+dotnet user-secrets set "DemoLogin:Accounts:DongNaiManager:UserName" "<manager-email>" --project CommercialWms.Api
+dotnet user-secrets set "DemoLogin:Accounts:DongNaiManager:Password" "<strong-password>" --project CommercialWms.Api
+dotnet user-secrets set "DemoLogin:Accounts:WarehouseStaff:UserName" "<staff-email>" --project CommercialWms.Api
+dotnet user-secrets set "DemoLogin:Accounts:WarehouseStaff:Password" "<strong-password>" --project CommercialWms.Api
+dotnet user-secrets set "DemoLogin:Accounts:QualityControl:UserName" "<quality-email>" --project CommercialWms.Api
+dotnet user-secrets set "DemoLogin:Accounts:QualityControl:Password" "<strong-password>" --project CommercialWms.Api
+```
+
+Provisioning is a separate, explicit command; enabling Quick Login does not create or modify database records on API startup:
+
+```powershell
+dotnet run --project CommercialWms.Api --launch-profile http -- --provision-demo-logins --confirm-demo-database WareHouse
+```
+
+The provision command only accepts Development, the exact SQL Server `localhost\SQL2022`, and database `WareHouse`; it requires the explicit database confirmation above and the P1 migration to already be applied. It creates exactly four accounts through ASP.NET Core Identity, hashing passwords, and does not reset existing passwords, remove roles, or create Identity roles. The Admin role must already exist. Manager, Staff, and QualityControl receive only their respective active warehouse assignments; valid demo central/branch warehouses and employee records are added when absent. Changes are transactional. The API returns configured credentials only from `/api/auth/demo-accounts` in Development with Quick Login enabled.
 
 ## Restore, build, and run
 
@@ -122,7 +168,7 @@ Supplier-product links are unique by supplier, product, and manufacturer. The ex
 ```text
 CommercialWms.Api/
   Contracts/       Request and response DTOs grouped by API
-  Controllers/     Products, categories, brands, suppliers, supplier contacts
+  Controllers/     Catalog, warehouse administration, authentication, and operations APIs
   Data/
     Configurations/ Fluent API configuration for the entities
     Migrations/     EF Core migration, model snapshot, review script
@@ -137,11 +183,13 @@ global.json        .NET SDK selection
 dotnet-tools.json  Local EF CLI tool manifest
 ```
 
-There are 56 entity classes and 56 matching Fluent API configuration files. `CommercialWmsDbContext` discovers configurations from the project assembly. The model contains stable reference seeds for Countries, Currencies, Units, and CustomerTypes; transactional records are not seeded by the model.
+The source SQL baseline contains 56 entities and matching Fluent API configurations; additional authorization, Request, and operational workflow tables are represented by their own entities/configurations. `CommercialWmsDbContext` discovers configurations from the project assembly. The model contains stable reference seeds for Countries, Currencies, Units, and CustomerTypes; transactional records are not seeded by the model.
 
 ## Handoff status
 
-- **Implemented:** 56-table EF Core model and initial migration; Products, Categories, Brands, Suppliers, supplier-product links, and supplier contacts API endpoints.
+- **Implemented:** EF Core schema model, catalog/supplier APIs, JWT/Identity authentication, employee/account/role and warehouse assignment management, and warehouse-scoped authorization.
+- **Implemented in source:** Request lifecycle and history; Purchase Order → Goods Receipt → check-in/QC/posting; SalesOrder approval/reservation/QC/shipment; ExternalDispatch approval/reservation/QC/shipment/delivery; inventory and audit ledger updates.
+- **Pending:** P1, P2, M1, and P3 migrations require review and explicit approval before application to any database. No migration was applied as part of this implementation. Request approval/start still does not post inventory; only dedicated physical dispatch/receipt workflows post stock movements.
 - **Verified in this workspace:** `.NET 10.0.401`; `dotnet restore` and `dotnet build`; Products CRUD over HTTP using temporary test data that was removed afterward; Categories, Brands, and Products list GET endpoints against `WareHouse`.
 - **Not covered by the current handoff verification:** full HTTP mutation testing for Categories, Brands, Suppliers, and supplier contacts; purchase-order, receiving, inventory, sales, delivery, returns, payments, stock-count, and system-management APIs.
 - **Database:** the configured Code First target is `WareHouse`. API smoke tests use GET only; migrations and seed scripts are not run automatically.

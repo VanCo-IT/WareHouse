@@ -1,0 +1,652 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
+import {
+  DataTable,
+  ErrorBanner,
+  Modal,
+  NoticeBanner,
+  PageHeading,
+} from '../components/Ui'
+import { useApiQuery } from '../hooks/useApiQuery'
+import { getErrorMessage } from '../services/apiClient'
+import { externalDispatchApi, externalDispatchRoutes } from '../services/externalDispatchApi'
+import { outboundRoutes } from '../services/outboundApi'
+import type {
+  ExternalDispatchCreateLineRequest,
+  ExternalDispatchCreateRequest,
+  ExternalDispatchListItemResponse,
+  ExternalDispatchResponse,
+  OutboundAvailableStockResponse,
+  OutboundOptionsResponse,
+  OutboundProductOptionResponse,
+} from '../types/contracts'
+import type { AuthenticatedUserResponse } from './LoginPage'
+
+const EMPTY_DISPATCHES: ExternalDispatchListItemResponse[] = []
+const EMPTY_OPTIONS: OutboundOptionsResponse = {
+  customers: [],
+  currencies: [],
+  products: [],
+  warehouses: [],
+  employees: [],
+}
+const EMPTY_STOCK: OutboundAvailableStockResponse[] = []
+
+interface DraftLine {
+  key: number
+  productId: number
+  unitId: number
+  lotId: number
+  binId: number
+  quantity: string
+}
+
+function statusLabel(status: string) {
+  return ({
+    Draft: 'Nháp',
+    Approved: 'Đã duyệt',
+    Picking: 'Đang soạn hàng',
+    Shipped: 'Đã xuất kho',
+    Delivered: 'Đã giao',
+    Cancelled: 'Đã hủy',
+  } as Record<string, string>)[status] ?? status
+}
+
+function formatQuantity(quantity: number) {
+  return new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 }).format(quantity)
+}
+
+function DispatchLineEditor({
+  line,
+  warehouseId,
+  products,
+  onChange,
+  onRemove,
+  canRemove,
+}: {
+  line: DraftLine
+  warehouseId: number
+  products: OutboundProductOptionResponse[]
+  onChange: (line: DraftLine) => void
+  onRemove: () => void
+  canRemove: boolean
+}) {
+  const product = products.find(item => item.productId === line.productId)
+  const stockPath = warehouseId > 0 && line.productId > 0 && line.unitId > 0
+    ? outboundRoutes.availability(warehouseId, line.productId, line.unitId)
+    : null
+  const stockQuery = useApiQuery<OutboundAvailableStockResponse[]>(stockPath)
+  const stock = stockQuery.data ?? EMPTY_STOCK
+
+  function chooseProduct(productId: number) {
+    const selected = products.find(item => item.productId === productId)
+    onChange({
+      ...line,
+      productId,
+      unitId: selected?.units[0]?.unitId ?? 0,
+      lotId: 0,
+      binId: 0,
+    })
+  }
+
+  return (
+    <div className="panel" style={{ padding: 16 }}>
+      <div className="form-grid">
+        <label className="form-field">
+          <span>Sản phẩm <b>*</b></span>
+          <select
+            onChange={event => chooseProduct(Number(event.target.value))}
+            required
+            value={line.productId || ''}
+          >
+            <option value="">Chọn sản phẩm</option>
+            {products.map(item => (
+              <option key={item.productId} value={item.productId}>{item.sku} — {item.productName}</option>
+            ))}
+          </select>
+        </label>
+        <label className="form-field">
+          <span>Đơn vị <b>*</b></span>
+          <select
+            onChange={event => onChange({
+              ...line,
+              unitId: Number(event.target.value),
+              lotId: 0,
+              binId: 0,
+            })}
+            required
+            value={line.unitId || ''}
+          >
+            <option value="">Chọn đơn vị</option>
+            {product?.units.map(unit => (
+              <option key={unit.unitId} value={unit.unitId}>{unit.unitCode} — {unit.unitName}</option>
+            ))}
+          </select>
+        </label>
+        <label className="form-field">
+          <span>Lô / vị trí <b>*</b></span>
+          <select
+            disabled={stockQuery.loading || stock.length === 0}
+            onChange={event => {
+              const [lotId, binId] = event.target.value.split(':').map(Number)
+              onChange({ ...line, lotId: lotId || 0, binId: binId || 0 })
+            }}
+            required
+            value={line.lotId > 0 && line.binId > 0 ? `${line.lotId}:${line.binId}` : ''}
+          >
+            <option value="">{stockQuery.loading ? 'Đang tải tồn khả dụng…' : 'Chọn lô và vị trí'}</option>
+            {stock.map(item => (
+              <option key={`${item.lotId}:${item.binId}`} value={`${item.lotId}:${item.binId}`}>
+                {item.lotCode} · {item.locationCode}/{item.binCode} · khả dụng {formatQuantity(item.quantityAvailableInOrderUnit)} {product?.units.find(unit => unit.unitId === line.unitId)?.unitCode}
+              </option>
+            ))}
+          </select>
+          {stockQuery.error ? <small role="alert">{stockQuery.error}</small> : null}
+        </label>
+        <label className="form-field">
+          <span>Số lượng <b>*</b></span>
+          <input
+            max="999999999999999.999"
+            min="0.001"
+            onChange={event => onChange({ ...line, quantity: event.target.value })}
+            required
+            step="0.001"
+            type="number"
+            value={line.quantity}
+          />
+        </label>
+      </div>
+      <div className="row-actions" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+        {canRemove ? (
+          <button className="btn btn-secondary btn-small" onClick={onRemove} type="button">Xóa dòng</button>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+function CreateExternalDispatchDialog({
+  options,
+  onClose,
+  onSaved,
+}: {
+  options: OutboundOptionsResponse
+  onClose: () => void
+  onSaved: (dispatch: ExternalDispatchResponse) => void
+}) {
+  const [warehouseId, setWarehouseId] = useState(options.warehouses[0]?.warehouseId ?? 0)
+  const [recipientName, setRecipientName] = useState('')
+  const [recipientAddress, setRecipientAddress] = useState('')
+  const [reason, setReason] = useState('')
+  const [lines, setLines] = useState<DraftLine[]>([
+    {
+      key: 1,
+      productId: options.products[0]?.productId ?? 0,
+      unitId: options.products[0]?.units[0]?.unitId ?? 0,
+      lotId: 0,
+      binId: 0,
+      quantity: '',
+    },
+  ])
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  function updateLine(key: number, updated: DraftLine) {
+    setLines(current => current.map(line => line.key === key ? updated : line))
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError(null)
+    const requestLines: ExternalDispatchCreateLineRequest[] = lines.map(line => ({
+      productId: line.productId,
+      unitId: line.unitId,
+      lotId: line.lotId,
+      binId: line.binId,
+      plannedQuantity: Number(line.quantity),
+    }))
+    if (warehouseId <= 0 || requestLines.some(line =>
+      line.productId <= 0 || line.unitId <= 0 || line.lotId <= 0 || line.binId <= 0
+      || !Number.isFinite(line.plannedQuantity) || line.plannedQuantity <= 0
+      || Math.round(line.plannedQuantity * 1000) !== line.plannedQuantity * 1000)) {
+      setError('Kiểm tra kho, lô/vị trí và số lượng của từng dòng.')
+      return
+    }
+
+    const request: ExternalDispatchCreateRequest = {
+      warehouseId,
+      recipientName: recipientName.trim(),
+      recipientAddress: recipientAddress.trim(),
+      reason: reason.trim(),
+      lines: requestLines,
+    }
+    setSaving(true)
+    try {
+      onSaved(await externalDispatchApi.create(request))
+    } catch (reason) {
+      setError(getErrorMessage(reason))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal
+      description="Tạo phiếu nháp; tồn kho chỉ được giữ khi bắt đầu soạn hàng sau khi Admin duyệt."
+      onClose={onClose}
+      title="Tạo phiếu xuất ngoài"
+      wide
+    >
+      <form className="form-stack" onSubmit={event => void submit(event)}>
+        {error ? <ErrorBanner message={error} /> : null}
+        <div className="form-grid">
+          <label className="form-field">
+            <span>Kho xuất <b>*</b></span>
+            <select onChange={event => setWarehouseId(Number(event.target.value))} required value={warehouseId || ''}>
+              <option value="">Chọn kho</option>
+              {options.warehouses.map(item => (
+                <option key={item.warehouseId} value={item.warehouseId}>{item.warehouseCode} — {item.warehouseName}</option>
+              ))}
+            </select>
+          </label>
+          <label className="form-field">
+            <span>Người nhận <b>*</b></span>
+            <input maxLength={120} onChange={event => setRecipientName(event.target.value)} required value={recipientName} />
+          </label>
+          <label className="form-field">
+            <span>Địa chỉ nhận <b>*</b></span>
+            <input maxLength={300} onChange={event => setRecipientAddress(event.target.value)} required value={recipientAddress} />
+          </label>
+          <label className="form-field">
+            <span>Lý do xuất <b>*</b></span>
+            <input maxLength={500} onChange={event => setReason(event.target.value)} required value={reason} />
+          </label>
+        </div>
+        <div className="row-actions" style={{ justifyContent: 'space-between' }}>
+          <strong>Hàng xuất theo lô / vị trí</strong>
+          <button
+            className="btn btn-secondary btn-small"
+            disabled={lines.length >= 200}
+            onClick={() => setLines(current => [...current, {
+              key: Math.max(...current.map(item => item.key), 0) + 1,
+              productId: options.products[0]?.productId ?? 0,
+              unitId: options.products[0]?.units[0]?.unitId ?? 0,
+              lotId: 0,
+              binId: 0,
+              quantity: '',
+            }])}
+            type="button"
+          >
+            + Thêm dòng
+          </button>
+        </div>
+        {lines.map(line => (
+          <DispatchLineEditor
+            canRemove={lines.length > 1}
+            key={line.key}
+            line={line}
+            onChange={updated => updateLine(line.key, updated)}
+            onRemove={() => setLines(current => current.filter(item => item.key !== line.key))}
+            products={options.products}
+            warehouseId={warehouseId}
+          />
+        ))}
+        <div className="modal-actions">
+          <button className="btn btn-secondary" onClick={onClose} type="button">Đóng</button>
+          <button className="btn btn-primary" disabled={saving || options.products.length === 0} type="submit">
+            {saving ? 'Đang lưu…' : 'Tạo phiếu nháp'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function ExternalDispatchDetailDialog({
+  id,
+  isAdmin,
+  canInspect,
+  onClose,
+  onChanged,
+}: {
+  id: number
+  isAdmin: boolean
+  canInspect: boolean
+  onClose: () => void
+  onChanged: () => void
+}) {
+  const query = useApiQuery<ExternalDispatchResponse>(externalDispatchRoutes.dispatch(id))
+  const dispatch = query.data
+  const [qcResults, setQcResults] = useState<Record<number, 'Pass' | 'Fail'>>({})
+  const [qcQuantities, setQcQuantities] = useState<Record<number, string>>({})
+  const [shipmentQuantities, setShipmentQuantities] = useState<Record<number, string>>({})
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function perform(action: () => Promise<ExternalDispatchResponse>, success: string) {
+    setError(null)
+    setBusy(true)
+    try {
+      await action()
+      query.reload()
+      onChanged()
+      setError(null)
+      setMessage(success)
+    } catch (reason) {
+      setError(getErrorMessage(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const [message, setMessage] = useState<string | null>(null)
+  const latestInspection = dispatch?.inspectionHistory[0]
+  useEffect(() => {
+    if (!dispatch || !latestInspection) return
+    const defaults = Object.fromEntries(dispatch.lines.map(line => {
+      return [line.externalDispatchDetailId, String(line.qcPassedQuantity ?? 0)]
+    }))
+    setShipmentQuantities(defaults)
+  }, [dispatch?.externalDispatchId, latestInspection?.externalDispatchQualityInspectionId])
+
+  async function saveInspection() {
+    if (!dispatch) return
+    const invalidQuantity = dispatch.lines.some(line => {
+      const result = qcResults[line.externalDispatchDetailId] ?? 'Pass'
+      const quantity = Number(qcQuantities[line.externalDispatchDetailId] ?? line.plannedQuantity)
+      return !Number.isFinite(quantity)
+        || quantity < 0
+        || quantity > line.plannedQuantity
+        || Math.round(quantity * 1000) !== quantity * 1000
+        || (result === 'Pass' && quantity <= 0)
+        || (result === 'Fail' && quantity !== 0)
+    })
+    if (invalidQuantity) {
+      setError('Lượng QC đạt phải dương, không vượt lượng dự kiến; dòng không đạt phải có lượng đạt bằng 0.')
+      return
+    }
+
+    await perform(
+      () => externalDispatchApi.saveQualityInspection(id, {
+        inspectorEmployeeId: null,
+        note: null,
+        checks: dispatch.lines.map(line => ({
+          externalDispatchDetailId: line.externalDispatchDetailId,
+          checkName: 'Kiểm tra ngoại quan',
+          result: qcResults[line.externalDispatchDetailId] ?? 'Pass',
+          qcPassedQuantity: (qcResults[line.externalDispatchDetailId] ?? 'Pass') === 'Pass'
+            ? Number(qcQuantities[line.externalDispatchDetailId] ?? line.plannedQuantity)
+            : 0,
+          note: null,
+        })),
+      }),
+      'Đã lưu một lần kiểm tra QC mới.',
+    )
+  }
+
+  function getShipmentQuantity(lineId: number, defaultValue: number) {
+    const value = shipmentQuantities[lineId]
+    return value === undefined ? String(defaultValue) : value
+  }
+
+  return (
+    <Modal
+      description={dispatch ? `${dispatch.dispatchNumber} · ${dispatch.warehouseCode} — ${dispatch.warehouseName}` : 'Đang tải dữ liệu'}
+      onClose={onClose}
+      title="Chi tiết phiếu xuất ngoài"
+      wide
+    >
+      {query.error ? <ErrorBanner message={query.error} onRetry={query.reload} /> : null}
+      {error ? <ErrorBanner message={error} /> : null}
+      {message ? <NoticeBanner message={message} onDismiss={() => setMessage(null)} /> : null}
+      {dispatch ? (
+        <div className="form-stack">
+          <div className="notice-box">
+            <strong>{statusLabel(dispatch.status)}</strong>
+            {' · '}{dispatch.recipientName}{' · '}{dispatch.recipientAddress}
+            <br />Lý do: {dispatch.reason}
+          </div>
+          <DataTable
+            columns={[
+              { key: 'product', title: 'Sản phẩm', render: line => <span className="table-main-cell"><strong>{line.sku}</strong><small>{line.productName}</small></span> },
+              { key: 'lot', title: 'Lô / vị trí', render: line => `${line.lotCode} · ${line.binCode}` },
+              {
+                key: 'quantity',
+                title: 'Dự kiến / QC đạt / thực xuất',
+                align: 'right',
+                render: line => `${formatQuantity(line.plannedQuantity)} / ${formatQuantity(line.qcPassedQuantity ?? 0)} / ${line.actualShippedQuantity === null ? '—' : formatQuantity(line.actualShippedQuantity)} ${line.unitCode}`,
+              },
+            ]}
+            emptyMessage="Phiếu chưa có dòng hàng."
+            getKey={line => line.externalDispatchDetailId}
+            loading={false}
+            rows={dispatch.lines}
+          />
+          {dispatch.inspectionHistory.length > 0 ? (
+            <section className="panel" style={{ padding: 16 }}>
+              <h3>Lịch sử kiểm tra chất lượng</h3>
+              {dispatch.inspectionHistory.map(inspection => (
+                <div key={inspection.externalDispatchQualityInspectionId} style={{ marginTop: 12 }}>
+                  <strong>{inspection.inspectionNumber} · {inspection.result}</strong>
+                  <small style={{ display: 'block' }}>{new Date(inspection.inspectedAt).toLocaleString('vi-VN')}</small>
+                  <ul>
+                    {inspection.checks.map(check => (
+                      <li key={check.externalDispatchQualityInspectionDetailId}>
+                        {check.checkName}: {check.result} · đạt {formatQuantity(check.qcPassedQuantity ?? 0)}{check.note ? ` — ${check.note}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </section>
+          ) : null}
+          {dispatch.status === 'Picking' ? (
+            <section className="panel" style={{ padding: 16 }}>
+              <h3>Kiểm tra QC theo dòng</h3>
+              <p className="page-subtitle">Lượng QC đạt độc lập với lượng dự kiến; chỉ lượng đã qua tất cả kiểm tra mới đủ điều kiện xuất kho.</p>
+              <div className="form-stack">
+                {dispatch.lines.map(line => {
+                  const result = qcResults[line.externalDispatchDetailId] ?? 'Pass'
+                  return (
+                    <div className="form-grid" key={line.externalDispatchDetailId}>
+                      <span>{line.sku} · {line.lotCode}/{line.binCode} · kế hoạch {formatQuantity(line.plannedQuantity)} {line.unitCode}</span>
+                      <label className="form-field">
+                        <span>Kết quả QC</span>
+                        <select
+                          onChange={event => {
+                            const nextResult = event.target.value as 'Pass' | 'Fail'
+                            setQcResults(current => ({
+                              ...current,
+                              [line.externalDispatchDetailId]: nextResult,
+                            }))
+                            setQcQuantities(current => ({
+                              ...current,
+                              [line.externalDispatchDetailId]: nextResult === 'Pass'
+                                ? String(line.plannedQuantity)
+                                : '0',
+                            }))
+                          }}
+                          value={result}
+                        >
+                          <option value="Pass">Đạt</option>
+                          <option value="Fail">Không đạt</option>
+                        </select>
+                      </label>
+                      <label className="form-field">
+                        <span>Lượng QC đạt</span>
+                        <input
+                          max={result === 'Pass' ? line.plannedQuantity : 0}
+                          min="0"
+                          onChange={event => setQcQuantities(current => ({
+                            ...current,
+                            [line.externalDispatchDetailId]: event.target.value,
+                          }))}
+                          step="0.001"
+                          type="number"
+                          value={qcQuantities[line.externalDispatchDetailId] ?? String(result === 'Pass' ? line.plannedQuantity : 0)}
+                        />
+                      </label>
+                    </div>
+                  )
+                })}
+              </div>
+              <button className="btn btn-secondary" disabled={busy || !canInspect} onClick={() => void saveInspection()} type="button">
+                Lưu lần kiểm tra QC
+              </button>
+            </section>
+          ) : null}
+          {dispatch.status === 'Picking' && latestInspection ? (
+            <section className="panel" style={{ padding: 16 }}>
+              <h3>Số lượng thực xuất</h3>
+              <p className="page-subtitle">Không được xuất vượt lượng QC đạt; phần giữ chỗ chưa xuất sẽ được giải phóng.</p>
+              <div className="form-stack">
+                {dispatch.lines.map(line => (
+                  <label className="form-field" key={line.externalDispatchDetailId}>
+                    <span>{line.sku} · {line.lotCode}/{line.binCode} · kế hoạch {formatQuantity(line.plannedQuantity)} · QC đạt {formatQuantity(line.qcPassedQuantity ?? 0)} {line.unitCode}</span>
+                    <input
+                      max={line.qcPassedQuantity ?? 0}
+                      min="0"
+                      onChange={event => setShipmentQuantities(current => ({
+                        ...current,
+                        [line.externalDispatchDetailId]: event.target.value,
+                      }))}
+                      step="0.001"
+                      type="number"
+                      value={getShipmentQuantity(line.externalDispatchDetailId, line.qcPassedQuantity ?? 0)}
+                    />
+                  </label>
+                ))}
+              </div>
+            </section>
+          ) : null}
+          <div className="row-actions">
+            {dispatch.status === 'Draft' && isAdmin ? (
+              <button className="btn btn-primary" disabled={busy} onClick={() => void perform(
+                () => externalDispatchApi.approve(id), 'Đã duyệt phiếu xuất.',
+              )} type="button">Admin duyệt</button>
+            ) : null}
+            {dispatch.status === 'Approved' ? (
+              <button className="btn btn-primary" disabled={busy} onClick={() => void perform(
+                () => externalDispatchApi.startPicking(id), 'Đã giữ hàng và chuyển sang soạn hàng.',
+              )} type="button">Bắt đầu soạn hàng</button>
+            ) : null}
+            {dispatch.status === 'Picking' ? (
+              <button className="btn btn-primary" disabled={busy || !latestInspection || !dispatch.lines.some(line => Number(getShipmentQuantity(line.externalDispatchDetailId, line.qcPassedQuantity ?? 0)) > 0)} onClick={() => void perform(
+                () => externalDispatchApi.ship(id, {
+                  lines: dispatch.lines.map(line => ({
+                    externalDispatchDetailId: line.externalDispatchDetailId,
+                    actualShippedQuantity: Number(getShipmentQuantity(line.externalDispatchDetailId, line.qcPassedQuantity ?? 0)),
+                  })),
+                }), 'Đã ghi số lượng thực xuất; chỉ lượng này được ghi Issue.',
+              )} type="button">Xác nhận đã xuất kho</button>
+            ) : null}
+            {dispatch.status === 'Shipped' ? (
+              <button className="btn btn-primary" disabled={busy} onClick={() => void perform(
+                () => externalDispatchApi.markDelivered(id), 'Đã cập nhật trạng thái giao hàng.',
+              )} type="button">Xác nhận đã giao</button>
+            ) : null}
+            {['Draft', 'Approved', 'Picking'].includes(dispatch.status) ? (
+              <button className="btn btn-secondary" disabled={busy} onClick={() => void perform(
+                () => externalDispatchApi.cancel(id), 'Đã hủy phiếu và giải phóng lượng giữ chỗ.',
+              )} type="button">Hủy phiếu</button>
+            ) : null}
+          </div>
+        </div>
+      ) : query.loading ? <p>Đang tải phiếu xuất…</p> : null}
+    </Modal>
+  )
+}
+
+function ExternalDispatchPage({ user }: { user: AuthenticatedUserResponse }) {
+  const [status, setStatus] = useState('')
+  const [createOpen, setCreateOpen] = useState(false)
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const optionsQuery = useApiQuery<OutboundOptionsResponse>(outboundRoutes.options)
+  const listPath = `${externalDispatchRoutes.dispatches}${status ? `?status=${encodeURIComponent(status)}` : ''}`
+  const listQuery = useApiQuery<ExternalDispatchListItemResponse[]>(listPath)
+  const options = optionsQuery.data ?? EMPTY_OPTIONS
+  const rows = listQuery.data ?? EMPTY_DISPATCHES
+  const isAdmin = user.roles.includes('Admin')
+  const canInspect = isAdmin || user.warehouseScopes.some(scope =>
+    scope.assignmentRole === 'QualityControl' || scope.assignmentRole === 'Manager')
+
+  const columns = useMemo(() => [
+    {
+      key: 'dispatch',
+      title: 'Phiếu xuất ngoài',
+      render: (row: ExternalDispatchListItemResponse) => (
+        <span className="table-main-cell"><strong>{row.dispatchNumber}</strong><small>{row.warehouseCode} · {row.recipientName}</small></span>
+      ),
+    },
+    { key: 'created', title: 'Ngày tạo', render: (row: ExternalDispatchListItemResponse) => new Date(row.createdAt).toLocaleDateString('vi-VN') },
+    { key: 'lines', title: 'Dòng hàng', align: 'right' as const, render: (row: ExternalDispatchListItemResponse) => row.lineCount },
+    { key: 'status', title: 'Trạng thái', render: (row: ExternalDispatchListItemResponse) => <span className="receiving-status">{statusLabel(row.status)}</span> },
+    { key: 'actions', title: '', align: 'right' as const, render: (row: ExternalDispatchListItemResponse) => <button className="btn btn-link btn-small" onClick={() => setSelectedId(row.externalDispatchId)} type="button">Chi tiết</button> },
+  ], [])
+
+  return (
+    <>
+      <PageHeading
+        action={<button className="btn btn-primary" disabled={optionsQuery.loading || options.warehouses.length === 0 || options.products.length === 0} onClick={() => setCreateOpen(true)} type="button">+ Tạo phiếu xuất ngoài</button>}
+        description="Xuất ngoài được Admin duyệt, giữ hàng khi soạn, kiểm tra QC độc lập và chỉ ghi Issue khi xác nhận hàng rời kho."
+        eyebrow="Nghiệp vụ kho"
+        title="Xuất hàng ngoài"
+      />
+      {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
+      {optionsQuery.error ? <ErrorBanner message={optionsQuery.error} onRetry={optionsQuery.reload} /> : null}
+      {listQuery.error ? <ErrorBanner message={listQuery.error} onRetry={listQuery.reload} /> : null}
+      <section className="panel receiving-workspace">
+        <div className="table-toolbar">
+          <div className="table-toolbar-copy">
+            <strong>Danh sách phiếu</strong>
+            <span>Theo dõi duyệt, soạn, QC và giao hàng.</span>
+          </div>
+          <div className="table-filters">
+            <select onChange={event => setStatus(event.target.value)} value={status}>
+              <option value="">Tất cả trạng thái</option>
+              {[
+                ['Draft', 'Nháp'],
+                ['Approved', 'Đã duyệt'],
+                ['Picking', 'Đang soạn hàng'],
+                ['Shipped', 'Đã xuất kho'],
+                ['Delivered', 'Đã giao'],
+                ['Cancelled', 'Đã hủy'],
+              ].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </div>
+        </div>
+        <DataTable
+          columns={columns}
+          emptyMessage="Chưa có phiếu xuất ngoài phù hợp."
+          getKey={row => row.externalDispatchId}
+          loading={listQuery.loading}
+          rows={rows}
+        />
+      </section>
+      {createOpen ? (
+        <CreateExternalDispatchDialog
+          onClose={() => setCreateOpen(false)}
+          onSaved={dispatch => {
+            setCreateOpen(false)
+            setSelectedId(dispatch.externalDispatchId)
+            setNotice(`Đã tạo phiếu nháp ${dispatch.dispatchNumber}.`)
+            listQuery.reload()
+          }}
+          options={options}
+        />
+      ) : null}
+      {selectedId !== null ? (
+        <ExternalDispatchDetailDialog
+          canInspect={canInspect}
+          id={selectedId}
+          isAdmin={isAdmin}
+          onChanged={listQuery.reload}
+          onClose={() => setSelectedId(null)}
+        />
+      ) : null}
+    </>
+  )
+}
+
+export default ExternalDispatchPage

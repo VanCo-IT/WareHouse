@@ -11,6 +11,9 @@ public sealed class StockTransferDetailConfiguration : IEntityTypeConfiguration<
         builder.ToTable("StockTransferDetails", tableBuilder =>
         {
             tableBuilder.HasCheckConstraint("CK_StockTransferDetails_Received", "(([ReceivedQuantity]<=[RequestedQuantity]))");
+            tableBuilder.HasCheckConstraint(
+                "CK_StockTransferDetails_Lineage",
+                "(([LineageKind]='Legacy' AND [WmsRequestId] IS NULL AND [WmsRequestIdKey]=0 AND [WmsRequestLineId] IS NULL AND [UnitId] IS NULL) OR ([LineageKind]='Request' AND [WmsRequestId] IS NOT NULL AND [WmsRequestIdKey]=[WmsRequestId] AND [WmsRequestLineId] IS NOT NULL AND [UnitId] IS NOT NULL))");
         });
         builder.HasKey(x => x.TransferDetailId);
 
@@ -23,6 +26,16 @@ public sealed class StockTransferDetailConfiguration : IEntityTypeConfiguration<
             .HasColumnName("TransferId")
             .HasColumnType("bigint")
             .IsRequired(true);
+        builder.Property(x => x.WmsRequestId).HasColumnType("bigint");
+        builder.Property(x => x.WmsRequestIdKey).HasColumnType("bigint").HasDefaultValue(0L).IsRequired();
+        builder.Property(x => x.WmsRequestLineId).HasColumnType("bigint");
+        builder.Property(x => x.UnitId).HasColumnType("int");
+        builder.Property(x => x.LineageKind)
+            .HasColumnType("varchar(16)")
+            .HasMaxLength(16)
+            .IsUnicode(false)
+            .HasDefaultValue(StockTransferLineageKinds.Request)
+            .IsRequired();
         builder.Property(x => x.ProductId)
             .HasColumnName("ProductId")
             .HasColumnType("int")
@@ -51,10 +64,27 @@ public sealed class StockTransferDetailConfiguration : IEntityTypeConfiguration<
             .HasDefaultValueSql("((0))")
             .IsRequired(true);
 
+        builder.HasIndex(x => new { x.TransferId, x.WmsRequestLineId })
+            .HasDatabaseName("IX_StockTransferDetails_TransferId_WmsRequestLineId")
+            .HasFilter("[WmsRequestLineId] IS NOT NULL");
+
         builder.HasOne<WarehouseBin>()
             .WithMany()
             .HasForeignKey(x => x.DestinationBinId)
             .HasConstraintName("FK_StockTransferDetails_DestinationBins")
+            .OnDelete(DeleteBehavior.NoAction);
+
+        builder.HasOne<Unit>()
+            .WithMany()
+            .HasForeignKey(x => x.UnitId)
+            .HasConstraintName("FK_StockTransferDetails_Units")
+            .OnDelete(DeleteBehavior.NoAction);
+
+        builder.HasOne<WmsRequestLine>()
+            .WithMany()
+            .HasForeignKey(x => new { x.WmsRequestId, x.WmsRequestLineId, x.ProductId, x.UnitId })
+            .HasPrincipalKey(x => new { x.RequestId, x.RequestLineId, x.ProductId, x.UnitId })
+            .HasConstraintName("FK_StockTransferDetails_WmsRequestLines")
             .OnDelete(DeleteBehavior.NoAction);
 
         builder.HasOne<InventoryLot>()
@@ -77,7 +107,8 @@ public sealed class StockTransferDetailConfiguration : IEntityTypeConfiguration<
 
         builder.HasOne<StockTransfer>()
             .WithMany()
-            .HasForeignKey(x => x.TransferId)
+            .HasForeignKey(x => new { x.TransferId, x.WmsRequestIdKey, x.LineageKind })
+            .HasPrincipalKey(x => new { x.TransferId, x.WmsRequestIdKey, x.LineageKind })
             .HasConstraintName("FK_StockTransferDetails_Transfers")
             .OnDelete(DeleteBehavior.NoAction);
     }

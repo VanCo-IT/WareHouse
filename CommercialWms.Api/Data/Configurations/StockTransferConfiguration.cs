@@ -12,8 +12,12 @@ public sealed class StockTransferConfiguration : IEntityTypeConfiguration<StockT
         {
             tableBuilder.HasCheckConstraint("CK_StockTransfers_DifferentWarehouses", "(([SourceWarehouseId]<>[DestinationWarehouseId]))");
             tableBuilder.HasCheckConstraint("CK_StockTransfers_Status", "(([Status]='Cancelled' OR [Status]='Completed' OR [Status]='PartiallyReceived' OR [Status]='InTransit' OR [Status]='Approved' OR [Status]='Draft'))");
+            tableBuilder.HasCheckConstraint(
+                "CK_StockTransfers_Lineage",
+                "(([LineageKind]='Legacy' AND [WmsRequestId] IS NULL AND [WmsRequestIdKey]=0) OR ([LineageKind]='Request' AND [WmsRequestId] IS NOT NULL AND [WmsRequestIdKey]=[WmsRequestId]))");
         });
         builder.HasKey(x => x.TransferId);
+        builder.HasAlternateKey(x => new { x.TransferId, x.WmsRequestIdKey, x.LineageKind });
 
         builder.Property(x => x.TransferId)
             .HasColumnName("TransferId")
@@ -26,6 +30,20 @@ public sealed class StockTransferConfiguration : IEntityTypeConfiguration<StockT
             .HasMaxLength(40)
             .IsUnicode(false)
             .IsRequired(true);
+        builder.Property(x => x.WmsRequestId)
+            .HasColumnName("WmsRequestId")
+            .HasColumnType("bigint");
+        builder.Property(x => x.WmsRequestIdKey)
+            .HasColumnType("bigint")
+            .HasDefaultValue(0L)
+            .IsRequired();
+        builder.Property(x => x.LineageKind)
+            .HasColumnName("LineageKind")
+            .HasColumnType("varchar(16)")
+            .HasMaxLength(16)
+            .IsUnicode(false)
+            .HasDefaultValue(StockTransferLineageKinds.Request)
+            .IsRequired();
         builder.Property(x => x.SourceWarehouseId)
             .HasColumnName("SourceWarehouseId")
             .HasColumnType("int")
@@ -63,6 +81,12 @@ public sealed class StockTransferConfiguration : IEntityTypeConfiguration<StockT
             .HasConstraintName("FK_StockTransfers_DestinationWarehouse")
             .OnDelete(DeleteBehavior.NoAction);
 
+        builder.HasOne<WmsRequest>()
+            .WithMany()
+            .HasForeignKey(x => x.WmsRequestId)
+            .HasConstraintName("FK_StockTransfers_WmsRequests")
+            .OnDelete(DeleteBehavior.NoAction);
+
         builder.HasOne<Employee>()
             .WithMany()
             .HasForeignKey(x => x.RequestedByEmployeeId)
@@ -76,6 +100,9 @@ public sealed class StockTransferConfiguration : IEntityTypeConfiguration<StockT
             .OnDelete(DeleteBehavior.NoAction);
 
         builder.HasIndex(x => x.TransferNumber).IsUnique();
+        builder.HasIndex(x => x.WmsRequestId)
+            .IsUnique()
+            .HasFilter("[WmsRequestId] IS NOT NULL");
         builder.HasIndex(x => new { x.Status, x.RequestedAt }).HasDatabaseName("IX_StockTransfers_Status_Date");
     }
 }

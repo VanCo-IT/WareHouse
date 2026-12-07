@@ -9,6 +9,7 @@ import type {
   OutboundPageResponse,
   OutboundOrderListItemResponse,
   OutboundDeliveryListItemResponse,
+  SaveOutboundDeliveryQualityInspectionRequest,
   ShipOutboundDeliveryRequest,
 } from '../types/contracts'
 
@@ -25,11 +26,13 @@ export const outboundRoutes = {
   options: '/api/outbound/options',
   orders: '/api/outbound/orders',
   order: (id: number) => `/api/outbound/orders/${id}`,
+  approveOrder: (id: number) => `/api/outbound/orders/${id}/approve`,
   confirmOrder: (id: number) => `/api/outbound/orders/${id}/confirm`,
   cancelOrder: (id: number) => `/api/outbound/orders/${id}/cancel`,
   deliveries: '/api/outbound/deliveries',
   delivery: (id: number) => `/api/outbound/deliveries/${id}`,
   prepareDelivery: (id: number) => `/api/outbound/deliveries/${id}/prepare`,
+  qualityInspection: (id: number) => `/api/outbound/deliveries/${id}/quality-inspection`,
   shipDelivery: (id: number) => `/api/outbound/deliveries/${id}/ship`,
   markDelivered: (id: number) => `/api/outbound/deliveries/${id}/delivered`,
   cancelDelivery: (id: number) => `/api/outbound/deliveries/${id}/cancel`,
@@ -46,6 +49,8 @@ export const outboundApi = {
   order: (id: number) => apiClient.get<OutboundOrderResponse>(outboundRoutes.order(id)),
   createOrder: (request: CreateOutboundOrderRequest) =>
     apiClient.post<OutboundOrderResponse>(outboundRoutes.orders, request),
+  approveOrder: (id: number) =>
+    apiClient.post<OutboundOrderResponse>(outboundRoutes.approveOrder(id), {}),
   confirmOrder: (id: number, request: ConfirmOutboundOrderRequest) =>
     apiClient.post<OutboundOrderResponse>(outboundRoutes.confirmOrder(id), request),
   cancelOrder: (id: number) =>
@@ -57,6 +62,8 @@ export const outboundApi = {
   delivery: (id: number) => apiClient.get<OutboundDeliveryResponse>(outboundRoutes.delivery(id)),
   prepareDelivery: (id: number) =>
     apiClient.post<OutboundDeliveryResponse>(outboundRoutes.prepareDelivery(id), {}),
+  saveDeliveryQualityInspection: (id: number, request: SaveOutboundDeliveryQualityInspectionRequest) =>
+    apiClient.put<OutboundDeliveryResponse>(outboundRoutes.qualityInspection(id), request),
   shipDelivery: (id: number, request: ShipOutboundDeliveryRequest) =>
     apiClient.post<OutboundDeliveryResponse>(outboundRoutes.shipDelivery(id), request),
   markDelivered: (id: number) =>

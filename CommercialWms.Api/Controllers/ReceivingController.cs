@@ -1,31 +1,44 @@
 using CommercialWms.Api.Contracts.Receiving;
+using CommercialWms.Api.Entities;
 using CommercialWms.Api.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CommercialWms.Api.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
-public sealed class ReceivingController(IReceivingService receivingService) : ControllerBase
+public sealed class ReceivingController(
+    IReceivingService receivingService,
+    WarehouseScopeAuthorizationService warehouseAuthorization) : ControllerBase
 {
     [HttpGet("purchase-orders")]
     [ProducesResponseType(typeof(IReadOnlyList<PurchaseOrderResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
-    public Task<ActionResult<IReadOnlyList<PurchaseOrderResponse>>> GetPurchaseOrders(
+    public async Task<ActionResult<IReadOnlyList<PurchaseOrderResponse>>> GetPurchaseOrders(
         [FromQuery] string? status,
         CancellationToken cancellationToken)
     {
-        return Run(() => receivingService.GetPurchaseOrdersAsync(status, cancellationToken));
+        if (!warehouseAuthorization.IsAdmin(User))
+        {
+            return Forbid();
+        }
+        return await Run(() => receivingService.GetPurchaseOrdersAsync(status, cancellationToken));
     }
 
     [HttpGet("purchase-orders/{id:long}")]
     [ProducesResponseType(typeof(PurchaseOrderResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public Task<ActionResult<PurchaseOrderResponse>> GetPurchaseOrder(
+    public async Task<ActionResult<PurchaseOrderResponse>> GetPurchaseOrder(
         long id,
         CancellationToken cancellationToken)
     {
-        return Run(() => receivingService.GetPurchaseOrderAsync(id, cancellationToken));
+        if (!warehouseAuthorization.IsAdmin(User))
+        {
+            return Forbid();
+        }
+        return await Run(() => receivingService.GetPurchaseOrderAsync(id, cancellationToken));
     }
 
     [HttpPost("purchase-orders")]
@@ -36,9 +49,15 @@ public sealed class ReceivingController(IReceivingService receivingService) : Co
         [FromBody] CreatePurchaseOrderRequest request,
         CancellationToken cancellationToken)
     {
+        if (!warehouseAuthorization.IsAdmin(User))
+        {
+            return Forbid();
+        }
         try
         {
-            var response = await receivingService.CreatePurchaseOrderAsync(request, cancellationToken);
+            var response = await receivingService.CreatePurchaseOrderAsync(
+                request with { CreatedByEmployeeId = warehouseAuthorization.GetEmployeeId(User) },
+                cancellationToken);
             return CreatedAtAction(nameof(GetPurchaseOrder), new { id = response.PurchaseOrderId }, response);
         }
         catch (ReceivingOperationException exception)
@@ -51,59 +70,82 @@ public sealed class ReceivingController(IReceivingService receivingService) : Co
     [ProducesResponseType(typeof(PurchaseOrderResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public Task<ActionResult<PurchaseOrderResponse>> SubmitPurchaseOrder(
+    public async Task<ActionResult<PurchaseOrderResponse>> SubmitPurchaseOrder(
         long id,
         CancellationToken cancellationToken)
     {
-        return Run(() => receivingService.SubmitPurchaseOrderAsync(id, cancellationToken));
+        if (!warehouseAuthorization.IsAdmin(User))
+        {
+            return Forbid();
+        }
+        return await Run(() => receivingService.SubmitPurchaseOrderAsync(id, cancellationToken));
     }
 
     [HttpPost("purchase-orders/{id:long}/approve")]
     [ProducesResponseType(typeof(PurchaseOrderResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public Task<ActionResult<PurchaseOrderResponse>> ApprovePurchaseOrder(
+    public async Task<ActionResult<PurchaseOrderResponse>> ApprovePurchaseOrder(
         long id,
         CancellationToken cancellationToken)
     {
-        return Run(() => receivingService.ApprovePurchaseOrderAsync(id, cancellationToken));
+        if (!warehouseAuthorization.IsAdmin(User))
+        {
+            return Forbid();
+        }
+        return await Run(() => receivingService.ApprovePurchaseOrderAsync(
+            id,
+            warehouseAuthorization.GetEmployeeId(User),
+            cancellationToken));
     }
 
     [HttpPost("purchase-orders/{id:long}/cancel")]
     [ProducesResponseType(typeof(PurchaseOrderResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public Task<ActionResult<PurchaseOrderResponse>> CancelPurchaseOrder(
+    public async Task<ActionResult<PurchaseOrderResponse>> CancelPurchaseOrder(
         long id,
         CancellationToken cancellationToken)
     {
-        return Run(() => receivingService.CancelPurchaseOrderAsync(id, cancellationToken));
+        if (!warehouseAuthorization.IsAdmin(User))
+        {
+            return Forbid();
+        }
+        return await Run(() => receivingService.CancelPurchaseOrderAsync(id, cancellationToken));
     }
 
     [HttpGet("products/{productId:int}/units")]
     [ProducesResponseType(typeof(IReadOnlyList<ProductUnitOptionResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public Task<ActionResult<IReadOnlyList<ProductUnitOptionResponse>>> GetProductUnits(
+    public async Task<ActionResult<IReadOnlyList<ProductUnitOptionResponse>>> GetProductUnits(
         int productId,
         CancellationToken cancellationToken)
     {
-        return Run(() => receivingService.GetProductUnitsAsync(productId, cancellationToken));
+        if (!warehouseAuthorization.HasAnyWarehouseRole(User))
+        {
+            return Forbid();
+        }
+        return await Run(() => receivingService.GetProductUnitsAsync(productId, cancellationToken));
     }
 
     [HttpGet("warehouses/{warehouseId:int}/bins")]
     [ProducesResponseType(typeof(IReadOnlyList<ReceivingBinOptionResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public Task<ActionResult<IReadOnlyList<ReceivingBinOptionResponse>>> GetWarehouseBins(
+    public async Task<ActionResult<IReadOnlyList<ReceivingBinOptionResponse>>> GetWarehouseBins(
         int warehouseId,
         CancellationToken cancellationToken)
     {
-        return Run(() => receivingService.GetWarehouseBinsAsync(warehouseId, cancellationToken));
+        if (!warehouseAuthorization.HasWarehouseRole(User, warehouseId))
+        {
+            return Forbid();
+        }
+        return await Run(() => receivingService.GetWarehouseBinsAsync(warehouseId, cancellationToken));
     }
 
     [HttpGet("receipts")]
     [ProducesResponseType(typeof(IReadOnlyList<GoodsReceiptListItemResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
-    public Task<ActionResult<IReadOnlyList<GoodsReceiptListItemResponse>>> GetGoodsReceipts(
+    public async Task<ActionResult<IReadOnlyList<GoodsReceiptListItemResponse>>> GetGoodsReceipts(
         [FromQuery] string? search,
         [FromQuery] string? status,
         [FromQuery] int? supplierId,
@@ -112,24 +154,37 @@ public sealed class ReceivingController(IReceivingService receivingService) : Co
         [FromQuery] DateOnly? toDate,
         CancellationToken cancellationToken)
     {
-        return Run(() => receivingService.GetGoodsReceiptsAsync(
+        var warehouseScope = warehouseAuthorization.IsAdmin(User)
+            ? null
+            : warehouseAuthorization.GetWarehouseIds(User);
+        if (warehouseScope is { Length: 0 })
+        {
+            return Forbid();
+        }
+        return await Run(() => receivingService.GetGoodsReceiptsAsync(
             search,
             status,
             supplierId,
             warehouseId,
             fromDate,
             toDate,
-            cancellationToken));
+            cancellationToken,
+            warehouseScope));
     }
 
     [HttpGet("receipts/{id:long}")]
     [ProducesResponseType(typeof(GoodsReceiptResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public Task<ActionResult<GoodsReceiptResponse>> GetGoodsReceipt(
+    public async Task<ActionResult<GoodsReceiptResponse>> GetGoodsReceipt(
         long id,
         CancellationToken cancellationToken)
     {
-        return Run(() => receivingService.GetGoodsReceiptAsync(id, cancellationToken));
+        if (!warehouseAuthorization.HasAnyWarehouseRole(User)
+            || !await warehouseAuthorization.CanAccessReceiptAsync(User, id, cancellationToken))
+        {
+            return NotFound();
+        }
+        return await Run(() => receivingService.GetGoodsReceiptAsync(id, cancellationToken));
     }
 
     [HttpPost("receipts")]
@@ -140,9 +195,19 @@ public sealed class ReceivingController(IReceivingService receivingService) : Co
         [FromBody] CreateGoodsReceiptRequest request,
         CancellationToken cancellationToken)
     {
+        if (!warehouseAuthorization.HasWarehouseRole(
+                User,
+                request.WarehouseId,
+                WarehouseAssignmentRoles.Manager,
+                WarehouseAssignmentRoles.Staff))
+        {
+            return Forbid();
+        }
         try
         {
-            var response = await receivingService.CreateGoodsReceiptAsync(request, cancellationToken);
+            var response = await receivingService.CreateGoodsReceiptAsync(
+                request with { ReceivedByEmployeeId = warehouseAuthorization.GetEmployeeId(User) },
+                cancellationToken);
             return CreatedAtAction(nameof(GetGoodsReceipt), new { id = response.GoodsReceiptId }, response);
         }
         catch (ReceivingOperationException exception)
@@ -156,12 +221,25 @@ public sealed class ReceivingController(IReceivingService receivingService) : Co
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public Task<ActionResult<GoodsReceiptResponse>> SaveCheckIn(
+    public async Task<ActionResult<GoodsReceiptResponse>> SaveCheckIn(
         long id,
         [FromBody] GoodsReceiptCheckInRequest request,
         CancellationToken cancellationToken)
     {
-        return Run(() => receivingService.SaveCheckInAsync(id, request, cancellationToken));
+        if (!await warehouseAuthorization.CanAccessReceiptAsync(
+                User,
+                id,
+                cancellationToken,
+                WarehouseAssignmentRoles.Manager,
+                WarehouseAssignmentRoles.Staff))
+        {
+            return NotFound();
+        }
+        return await Run(() => receivingService.SaveCheckInAsync(
+            id,
+            request,
+            warehouseAuthorization.GetEmployeeId(User),
+            cancellationToken));
     }
 
     [HttpPut("receipts/{id:long}/quality-inspection")]
@@ -169,12 +247,24 @@ public sealed class ReceivingController(IReceivingService receivingService) : Co
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public Task<ActionResult<GoodsReceiptResponse>> SaveQualityInspection(
+    public async Task<ActionResult<GoodsReceiptResponse>> SaveQualityInspection(
         long id,
         [FromBody] SaveQualityInspectionRequest request,
         CancellationToken cancellationToken)
     {
-        return Run(() => receivingService.SaveQualityInspectionAsync(id, request, cancellationToken));
+        if (!await warehouseAuthorization.CanAccessReceiptAsync(
+                User,
+                id,
+                cancellationToken,
+                WarehouseAssignmentRoles.Manager,
+                WarehouseAssignmentRoles.QualityControl))
+        {
+            return NotFound();
+        }
+        return await Run(() => receivingService.SaveQualityInspectionAsync(
+            id,
+            request with { InspectorEmployeeId = warehouseAuthorization.GetEmployeeId(User) },
+            cancellationToken));
     }
 
     [HttpPost("receipts/{id:long}/confirm")]
@@ -182,23 +272,43 @@ public sealed class ReceivingController(IReceivingService receivingService) : Co
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public Task<ActionResult<GoodsReceiptResponse>> ConfirmGoodsReceipt(
+    public async Task<ActionResult<GoodsReceiptResponse>> ConfirmGoodsReceipt(
         long id,
         [FromBody] ConfirmGoodsReceiptRequest request,
         CancellationToken cancellationToken)
     {
-        return Run(() => receivingService.ConfirmGoodsReceiptAsync(id, request, cancellationToken));
+        if (!await warehouseAuthorization.CanAccessReceiptAsync(
+                User,
+                id,
+                cancellationToken,
+                WarehouseAssignmentRoles.Manager))
+        {
+            return NotFound();
+        }
+        return await Run(() => receivingService.ConfirmGoodsReceiptAsync(
+            id,
+            request,
+            warehouseAuthorization.GetEmployeeId(User),
+            cancellationToken));
     }
 
     [HttpPost("receipts/{id:long}/cancel")]
     [ProducesResponseType(typeof(GoodsReceiptResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public Task<ActionResult<GoodsReceiptResponse>> CancelGoodsReceipt(
+    public async Task<ActionResult<GoodsReceiptResponse>> CancelGoodsReceipt(
         long id,
         CancellationToken cancellationToken)
     {
-        return Run(() => receivingService.CancelGoodsReceiptAsync(id, cancellationToken));
+        if (!await warehouseAuthorization.CanAccessReceiptAsync(
+                User,
+                id,
+                cancellationToken,
+                WarehouseAssignmentRoles.Manager))
+        {
+            return NotFound();
+        }
+        return await Run(() => receivingService.CancelGoodsReceiptAsync(id, cancellationToken));
     }
 
     private async Task<ActionResult<T>> Run<T>(Func<Task<T>> operation)

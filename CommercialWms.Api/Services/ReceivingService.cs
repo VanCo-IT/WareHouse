@@ -1,5 +1,6 @@
 using System.Data;
 using System.Globalization;
+using System.Text.Json;
 using CommercialWms.Api.Contracts.Receiving;
 using CommercialWms.Api.Data;
 using CommercialWms.Api.Entities;
@@ -180,7 +181,10 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         return ChangePurchaseOrderStatusAsync(id, Draft, Submitted, cancellationToken);
     }
 
-    public async Task<PurchaseOrderResponse> ApprovePurchaseOrderAsync(long id, CancellationToken cancellationToken)
+    public async Task<PurchaseOrderResponse> ApprovePurchaseOrderAsync(
+        long id,
+        int? approvedByEmployeeId,
+        CancellationToken cancellationToken)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
             IsolationLevel.Serializable,
@@ -214,6 +218,13 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         }
 
         order.Status = Approved;
+        dbContext.AuditLogs.Add(CreateAuditLog(
+            approvedByEmployeeId,
+            "PurchaseOrderApproved",
+            "PurchaseOrder",
+            id,
+            new { Status = Submitted },
+            new { Status = Approved }));
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -308,7 +319,8 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         int? warehouseId,
         DateOnly? fromDate,
         DateOnly? toDate,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int[]? warehouseScopeIds = null)
     {
         if (fromDate.HasValue && toDate.HasValue && fromDate.Value > toDate.Value)
         {
@@ -328,6 +340,11 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
                     join warehouse in dbContext.Warehouses.AsNoTracking()
                         on receipt.WarehouseId equals warehouse.WarehouseId
                     select new { receipt, order, supplier, warehouse };
+
+        if (warehouseScopeIds is not null)
+        {
+            query = query.Where(row => warehouseScopeIds.Contains(row.receipt.WarehouseId));
+        }
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -511,6 +528,7 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
     public async Task<GoodsReceiptResponse> SaveCheckInAsync(
         long id,
         GoodsReceiptCheckInRequest request,
+        int? checkedInByEmployeeId,
         CancellationToken cancellationToken)
     {
         var receipt = await dbContext.GoodsReceipts
@@ -519,13 +537,6 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         if (receipt.Status is not (Draft or Checking))
         {
             throw Conflict("Only draft or checking receipts can be checked in.");
-        }
-
-        if (await dbContext.QualityInspections.AnyAsync(
-                inspection => inspection.GoodsReceiptId == id,
-                cancellationToken))
-        {
-            throw Conflict("Check-in quantities cannot change after quality inspection has started.");
         }
 
         var lines = await dbContext.GoodsReceiptDetails
@@ -543,6 +554,13 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             throw InvalidInput("Provide each receipt line exactly once.");
         }
 
+        var oldQuantities = lines.Select(line => new
+        {
+            line.GoodsReceiptDetailId,
+            line.ReceivedQuantity,
+            line.AcceptedQuantity,
+            line.RejectedQuantity
+        }).ToArray();
         foreach (var line in lines)
         {
             var input = submittedLines[line.GoodsReceiptDetailId];
@@ -553,9 +571,12 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
                 throw InvalidInput("Receipt quantities support at most three decimal places.");
             }
 
-            if (input.AcceptedQuantity + input.RejectedQuantity > input.ReceivedQuantity)
+            if (input.ReceivedQuantity < 0
+                || input.AcceptedQuantity < 0
+                || input.RejectedQuantity < 0
+                || input.AcceptedQuantity + input.RejectedQuantity > input.ReceivedQuantity)
             {
-                throw InvalidInput("Accepted plus rejected quantity cannot exceed the received quantity.");
+                throw InvalidInput("Receipt quantities must be non-negative and accepted plus rejected cannot exceed the received quantity.");
             }
 
             line.ReceivedQuantity = input.ReceivedQuantity;
@@ -564,6 +585,21 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         }
 
         receipt.Status = lines.Any(line => line.ReceivedQuantity > 0) ? Checking : Draft;
+        var checkedInAt = DateTime.UtcNow;
+        dbContext.AuditLogs.Add(CreateAuditLog(
+            checkedInByEmployeeId,
+            "GoodsReceiptCheckedIn",
+            "GoodsReceipt",
+            id,
+            oldQuantities,
+            lines.Select(line => new
+            {
+                line.GoodsReceiptDetailId,
+                line.ReceivedQuantity,
+                line.AcceptedQuantity,
+                line.RejectedQuantity
+            }).ToArray(),
+            checkedInAt));
         await dbContext.SaveChangesAsync(cancellationToken);
         return await BuildGoodsReceiptResponseAsync(id, cancellationToken);
     }
@@ -616,6 +652,14 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         {
             throw InvalidInput("Every quality check must reference a detail line in this receipt.");
         }
+        var receivedLineIds = receiptLines
+            .Where(line => line.ReceivedQuantity > 0)
+            .Select(line => line.GoodsReceiptDetailId)
+            .ToHashSet();
+        if (checks.Any(check => !receivedLineIds.Contains(check.GoodsReceiptDetailId)))
+        {
+            throw InvalidInput("Quality checks can only reference lines with a positive physically received quantity.");
+        }
 
         if (checks.GroupBy(check => (
                 check.GoodsReceiptDetailId,
@@ -625,47 +669,27 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             throw InvalidInput("A quality check name can appear only once per receipt line.");
         }
 
-        if (receiptLines.Count == 0
-            || receiptLines.Any(line => line.ReceivedQuantity <= 0
-                || line.AcceptedQuantity + line.RejectedQuantity != line.ReceivedQuantity))
+        if (receiptLines.Count == 0 || !receiptLines.Any(line => line.ReceivedQuantity > 0))
         {
-            throw Conflict("Complete check-in quantities and classify every received unit before starting quality inspection.");
+            throw Conflict("At least one receipt line must have a positive physically received quantity before quality inspection.");
         }
 
-        var receivedLineIds = receiptLines
-            .Where(line => line.ReceivedQuantity > 0)
-            .Select(line => line.GoodsReceiptDetailId)
-            .ToHashSet();
         if (receivedLineIds.Any(lineId => !checks.Any(check => check.GoodsReceiptDetailId == lineId)))
         {
             throw InvalidInput("Every line with received quantity must have at least one quality check.");
         }
 
         var result = GetInspectionResult(checks);
-        var inspection = await dbContext.QualityInspections
-            .SingleOrDefaultAsync(item => item.GoodsReceiptId == id, cancellationToken);
-        if (inspection is null)
+        var inspection = new QualityInspection
         {
-            inspection = new QualityInspection
-            {
-                InspectionNumber = GenerateNumber("QI"),
-                GoodsReceiptId = id,
-                InspectedAt = DateTime.UtcNow
-            };
-            dbContext.QualityInspections.Add(inspection);
-        }
-        else
-        {
-            var existingChecks = await dbContext.QualityInspectionDetails
-                .Where(check => check.QualityInspectionId == inspection.QualityInspectionId)
-                .ToListAsync(cancellationToken);
-            dbContext.QualityInspectionDetails.RemoveRange(existingChecks);
-        }
-
-        inspection.InspectedAt = DateTime.UtcNow;
-        inspection.InspectorEmployeeId = request.InspectorEmployeeId;
-        inspection.Result = result;
-        inspection.Note = NormalizeOptional(request.Note);
+            InspectionNumber = GenerateNumber("QI"),
+            GoodsReceiptId = id,
+            InspectedAt = DateTime.UtcNow,
+            InspectorEmployeeId = request.InspectorEmployeeId,
+            Result = result,
+            Note = NormalizeOptional(request.Note)
+        };
+        dbContext.QualityInspections.Add(inspection);
 
         await dbContext.SaveChangesAsync(cancellationToken);
         foreach (var check in checks)
@@ -680,6 +704,19 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             });
         }
 
+        dbContext.AuditLogs.Add(CreateAuditLog(
+            request.InspectorEmployeeId,
+            "GoodsReceiptQualityInspected",
+            "GoodsReceipt",
+            id,
+            null,
+            new
+            {
+                inspection.QualityInspectionId,
+                inspection.InspectionNumber,
+                inspection.Result,
+                inspection.InspectedAt
+            }));
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return await BuildGoodsReceiptResponseAsync(id, cancellationToken);
@@ -688,6 +725,7 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
     public async Task<GoodsReceiptResponse> ConfirmGoodsReceiptAsync(
         long id,
         ConfirmGoodsReceiptRequest request,
+        int? confirmedByEmployeeId,
         CancellationToken cancellationToken)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
@@ -704,11 +742,24 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         var order = await dbContext.PurchaseOrders
             .SingleAsync(item => item.PurchaseOrderId == receipt.PurchaseOrderId, cancellationToken);
         var inspection = await dbContext.QualityInspections
-            .SingleOrDefaultAsync(item => item.GoodsReceiptId == id, cancellationToken)
+            .Where(item => item.GoodsReceiptId == id)
+            .OrderByDescending(item => item.InspectedAt)
+            .ThenByDescending(item => item.QualityInspectionId)
+            .FirstOrDefaultAsync(cancellationToken)
             ?? throw Conflict("A quality inspection is required before finalizing a receipt.");
-        if (inspection.Result is not ("Passed" or "Failed"))
+        if (inspection.Result is "Conditional" or "Pending")
         {
-            throw Conflict("Inventory can be finalized only after a passed or failed quality inspection. Conditional and pending inspections require a separate business decision.");
+            throw Conflict("Inventory cannot be finalized while the latest quality inspection is conditional or pending.");
+        }
+        var latestCheckInAt = await dbContext.AuditLogs.AsNoTracking()
+            .Where(item => item.EntityName == "GoodsReceipt"
+                && item.EntityId == id.ToString(CultureInfo.InvariantCulture)
+                && item.ActionName == "GoodsReceiptCheckedIn")
+            .Select(item => (DateTime?)item.CreatedAt)
+            .MaxAsync(cancellationToken);
+        if (latestCheckInAt.HasValue && latestCheckInAt.Value > inspection.InspectedAt)
+        {
+            throw Conflict("The check-in quantities changed after the latest quality inspection. Record a new inspection before finalizing.");
         }
 
         var receiptLines = await dbContext.GoodsReceiptDetails
@@ -753,9 +804,22 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         var rejectedTotal = receiptLines.Sum(line => line.RejectedQuantity);
         var putawayItems = request.Putaway;
 
-        if (inspection.Result == "Failed" && acceptedTotal > 0)
+        var inspectionChecks = await dbContext.QualityInspectionDetails.AsNoTracking()
+            .Where(check => check.QualityInspectionId == inspection.QualityInspectionId)
+            .ToListAsync(cancellationToken);
+        var checksByReceiptLine = inspectionChecks
+            .GroupBy(check => check.GoodsReceiptDetailId)
+            .ToDictionary(group => group.Key, group => group.ToArray());
+        var acceptedLinesWithoutPassingChecks = receiptLines
+            .Where(line => line.AcceptedQuantity > 0)
+            .Where(line => !checksByReceiptLine.TryGetValue(line.GoodsReceiptDetailId, out var lineChecks)
+                || lineChecks.Length == 0
+                || lineChecks.Any(check => check.Result is "Fail" or "Pending")
+                || !lineChecks.Any(check => check.Result == "Pass"))
+            .ToArray();
+        if (acceptedLinesWithoutPassingChecks.Length > 0)
         {
-            throw Conflict("A failed quality inspection cannot post accepted quantity to inventory.");
+            throw Conflict("Accepted quantity can enter inventory only when every applicable quality check for that receipt line passes.");
         }
 
         if (acceptedTotal == 0)
@@ -766,15 +830,17 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             }
 
             receipt.Status = Rejected;
+            dbContext.AuditLogs.Add(CreateAuditLog(
+                confirmedByEmployeeId,
+                "GoodsReceiptFinalized",
+                "GoodsReceipt",
+                id,
+                new { Status = Checking },
+                new { Status = Rejected, AcceptedQuantity = acceptedTotal, RejectedQuantity = rejectedTotal }));
             await dbContext.SaveChangesAsync(cancellationToken);
             await UpdatePurchaseOrderReceivingStatusAsync(order, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return await BuildGoodsReceiptResponseAsync(id, cancellationToken);
-        }
-
-        if (inspection.Result != "Passed")
-        {
-            throw Conflict("A passed quality inspection is required before accepted goods can enter inventory.");
         }
 
         var detailsById = receiptLines.ToDictionary(line => line.GoodsReceiptDetailId);
@@ -990,6 +1056,19 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         receipt.Status = acceptedTotal == receiptLines.Sum(line => line.ReceivedQuantity)
             ? Accepted
             : PartiallyAccepted;
+        dbContext.AuditLogs.Add(CreateAuditLog(
+            confirmedByEmployeeId,
+            "GoodsReceiptFinalized",
+            "GoodsReceipt",
+            id,
+            new { Status = Checking },
+            new
+            {
+                Status = receipt.Status,
+                AcceptedQuantity = acceptedTotal,
+                RejectedQuantity = rejectedTotal,
+                InventoryTransactionCount = allocations.Length
+            }));
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -1224,12 +1303,15 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             line.UnitPrice,
             line.ReceivedQuantity,
             line.AcceptedQuantity,
-            line.RejectedQuantity))
+            line.RejectedQuantity,
+            line.ReceivedQuantity - line.AcceptedQuantity - line.RejectedQuantity))
             .ToArray();
 
         QualityInspectionResponse? inspectionResponse = null;
-        var inspection = await dbContext.QualityInspections.AsNoTracking()
+        var inspections = await dbContext.QualityInspections.AsNoTracking()
             .Where(item => item.GoodsReceiptId == id)
+            .OrderByDescending(item => item.InspectedAt)
+            .ThenByDescending(item => item.QualityInspectionId)
             .Select(item => new
             {
                 item.QualityInspectionId,
@@ -1239,27 +1321,38 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
                 item.Result,
                 item.Note
             })
-            .SingleOrDefaultAsync(cancellationToken);
-        if (inspection is not null)
+            .ToListAsync(cancellationToken);
+        IReadOnlyList<QualityInspectionResponse> inspectionHistory = [];
+        if (inspections.Count > 0)
         {
-            var checks = await dbContext.QualityInspectionDetails.AsNoTracking()
-                .Where(check => check.QualityInspectionId == inspection.QualityInspectionId)
+            var inspectionIds = inspections.Select(item => item.QualityInspectionId).ToArray();
+            var checkRows = await dbContext.QualityInspectionDetails.AsNoTracking()
+                .Where(check => inspectionIds.Contains(check.QualityInspectionId))
                 .OrderBy(check => check.QualityInspectionDetailId)
-                .Select(check => new QualityInspectionCheckResponse(
-                    check.QualityInspectionDetailId,
-                    check.GoodsReceiptDetailId,
-                    check.CheckName,
-                    check.Result,
-                    check.Note))
+                .Select(check => new
+                {
+                    check.QualityInspectionId,
+                    Response = new QualityInspectionCheckResponse(
+                        check.QualityInspectionDetailId,
+                        check.GoodsReceiptDetailId,
+                        check.CheckName,
+                        check.Result,
+                        check.Note)
+                })
                 .ToListAsync(cancellationToken);
-            inspectionResponse = new QualityInspectionResponse(
-                inspection.QualityInspectionId,
-                inspection.InspectionNumber,
-                ToUtcOffset(inspection.InspectedAt),
-                inspection.InspectorEmployeeId,
-                inspection.Result,
-                inspection.Note,
-                checks);
+            var checksByInspection = checkRows
+                .GroupBy(check => check.QualityInspectionId)
+                .ToDictionary(group => group.Key, group => group.Select(check => check.Response).ToArray());
+            inspectionHistory = inspections.Select(item => new QualityInspectionResponse(
+                    item.QualityInspectionId,
+                    item.InspectionNumber,
+                    ToUtcOffset(item.InspectedAt),
+                    item.InspectorEmployeeId,
+                    item.Result,
+                    item.Note,
+                    checksByInspection.GetValueOrDefault(item.QualityInspectionId, [])))
+                .ToArray();
+            inspectionResponse = inspectionHistory[0];
         }
 
         return new GoodsReceiptResponse(
@@ -1278,7 +1371,8 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             header.Status,
             header.Note,
             lines,
-            inspectionResponse);
+            inspectionResponse,
+            inspectionHistory);
     }
 
     private async Task<Dictionary<long, decimal>> GetAcceptedByOrderLineAsync(
@@ -1426,6 +1520,27 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture),
             "-",
             Guid.NewGuid().ToString("N")[..8].ToUpperInvariant());
+    }
+
+    private static AuditLog CreateAuditLog(
+        int? employeeId,
+        string actionName,
+        string entityName,
+        long entityId,
+        object? oldValues,
+        object? newValues,
+        DateTime? createdAt = null)
+    {
+        return new AuditLog
+        {
+            EmployeeId = employeeId,
+            ActionName = actionName,
+            EntityName = entityName,
+            EntityId = entityId.ToString(CultureInfo.InvariantCulture),
+            OldValues = oldValues is null ? null : JsonSerializer.Serialize(oldValues),
+            NewValues = newValues is null ? null : JsonSerializer.Serialize(newValues),
+            CreatedAt = createdAt ?? DateTime.UtcNow
+        };
     }
 
     private static DateTimeOffset ToUtcOffset(DateTime value)

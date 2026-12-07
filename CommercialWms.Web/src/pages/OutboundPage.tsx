@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import type { FormEvent } from 'react'
 import {
   DataTable,
@@ -22,6 +23,7 @@ import type {
   OutboundOrderLineResponse,
   OutboundOrderListItemResponse,
   OutboundOrderResponse,
+  SaveOutboundDeliveryQualityCheckRequest,
 } from '../types/contracts'
 
 type OutboundTab = 'orders' | 'deliveries'
@@ -62,7 +64,8 @@ function formatQuantity(value: number) {
 function statusText(status: string) {
   const labels: Record<string, string> = {
     Draft: 'Nháp',
-    Confirmed: 'Đã duyệt',
+    Approved: 'Đã duyệt',
+    Confirmed: 'Đã giữ chỗ',
     PartiallyDelivered: 'Giao một phần',
     Delivered: 'Đã xuất đủ',
     Cancelled: 'Đã hủy',
@@ -454,14 +457,29 @@ function OrderDialog({
     }
   }
 
+  async function approveOrder() {
+    if (!order) return
+    setSaving(true)
+    setError(null)
+    try {
+      await outboundApi.approveOrder(order.salesOrderId)
+      orderQuery.reload()
+      onChanged()
+    } catch (reason) {
+      setError(getErrorMessage(reason))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const customer = order ? options.customers.find(item => item.customerId === order.customerId) : undefined
-  const canPrepare = order?.status === 'Draft' || order?.status === 'PartiallyDelivered'
+  const canPrepare = order?.status === 'Approved' || order?.status === 'PartiallyDelivered'
 
   return (
     <Modal
       description={order ? `${order.salesOrderNumber} · ${order.customerName} · ${statusText(order.status)}` : undefined}
       onClose={onClose}
-      title={mode === 'allocate' ? 'Phân bổ tồn kho và duyệt đơn' : 'Chi tiết đơn bán hàng'}
+      title={mode === 'allocate' ? 'Phân bổ tồn kho' : 'Chi tiết đơn bán hàng'}
       wide
     >
       {orderQuery.error ? <ErrorBanner message={orderQuery.error} onRetry={orderQuery.reload} /> : null}
@@ -492,8 +510,13 @@ function OrderDialog({
               </select>
             </label>
           </div>
+          {customer && customer.addresses.length === 0 ? (
+            <p className="receiving-hint">
+              Khách hàng chưa có địa chỉ giao hàng. <Link to="/customers">Mở quản lý khách hàng</Link> để bổ sung.
+            </p>
+          ) : null}
           <div className="notice-box">
-            Tổng phân bổ mỗi dòng phải bằng số lượng chưa giao. Tồn kho được giữ chỗ khi duyệt; chỉ bị trừ khi xác nhận xuất kho.
+            Đơn phải được Admin duyệt trước. Tồn kho được giữ chỗ khi phân bổ; chỉ bị trừ khi xác nhận xuất kho.
           </div>
           <div className="receiving-section-heading">
             <h3>Chọn lô và vị trí xuất</h3>
@@ -528,7 +551,7 @@ function OrderDialog({
           </div>
           <div className="modal-actions">
             <button className="btn btn-secondary" disabled={saving} onClick={() => setMode('details')} type="button">Quay lại</button>
-            <button className="btn btn-primary" disabled={saving || !warehouseId} type="submit">{saving ? 'Đang giữ chỗ…' : 'Duyệt và tạo phiếu xuất'}</button>
+            <button className="btn btn-primary" disabled={saving || !warehouseId} type="submit">{saving ? 'Đang giữ chỗ…' : 'Giữ chỗ và tạo phiếu xuất'}</button>
           </div>
         </form>
       ) : (
@@ -563,8 +586,20 @@ function OrderDialog({
             </div>
           ))}
           <div className="modal-actions">
-            {canPrepare ? <button className="btn btn-primary" disabled={saving} onClick={() => beginAllocation(order)} type="button">Phân bổ và duyệt đơn</button> : null}
-            {order.status === 'Draft' ? <button className="btn btn-danger-ghost" disabled={saving} onClick={() => void cancelOrder()} type="button">Hủy đơn</button> : null}
+            {order.status === 'Draft' ? (
+              <button
+                className="btn btn-primary"
+                disabled={saving}
+                onClick={() => void approveOrder()}
+                type="button"
+              >
+                Admin duyệt đơn
+              </button>
+            ) : null}
+            {canPrepare ? <button className="btn btn-primary" disabled={saving} onClick={() => beginAllocation(order)} type="button">Phân bổ và giữ chỗ</button> : null}
+            {order.status === 'Draft' || order.status === 'Approved' ? (
+              <button className="btn btn-danger-ghost" disabled={saving} onClick={() => void cancelOrder()} type="button">Hủy đơn</button>
+            ) : null}
             <button className="btn btn-secondary" onClick={onClose} type="button">Đóng</button>
           </div>
         </div>
@@ -585,6 +620,7 @@ function DeliveryDialog({
   const deliveryQuery = useApiQuery<OutboundDeliveryResponse>(outboundRoutes.delivery(deliveryId))
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [qualityOpen, setQualityOpen] = useState(false)
   const delivery = deliveryQuery.data
 
   async function runAction(action: () => Promise<OutboundDeliveryResponse>) {
@@ -602,12 +638,13 @@ function DeliveryDialog({
   }
 
   return (
-    <Modal
-      description={delivery ? `${delivery.deliveryNumber} · ${delivery.salesOrderNumber} · ${statusText(delivery.status)}` : undefined}
-      onClose={onClose}
-      title="Chi tiết phiếu xuất"
-      wide
-    >
+    <>
+      <Modal
+        description={delivery ? `${delivery.deliveryNumber} · ${delivery.salesOrderNumber} · ${statusText(delivery.status)}` : undefined}
+        onClose={onClose}
+        title="Chi tiết phiếu xuất"
+        wide
+      >
       {deliveryQuery.error ? <ErrorBanner message={deliveryQuery.error} onRetry={deliveryQuery.reload} /> : null}
       {error ? <ErrorBanner message={error} /> : null}
       {deliveryQuery.loading || !delivery ? <p>Đang tải phiếu xuất…</p> : (
@@ -632,11 +669,34 @@ function DeliveryDialog({
               </tbody>
             </table>
           </div>
+          <section className="receiving-inspection">
+            <h3>Kiểm tra chất lượng xuất</h3>
+            {delivery.inspectionHistory.length === 0 ? <p>Chưa có kết quả QC.</p> : delivery.inspectionHistory.map(inspection => (
+              <div className="receiving-inspection-record" key={inspection.deliveryQualityInspectionId}>
+                <p>{inspection.inspectionNumber} · {statusText(inspection.result)} · {new Date(inspection.inspectedAt).toLocaleString('vi-VN')}</p>
+                <ul>
+                  {inspection.checks.map(check => (
+                    <li key={check.deliveryQualityInspectionDetailId}>
+                      {check.checkName}: {statusText(check.result)}{check.note ? ` — ${check.note}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </section>
           <div className="modal-actions">
             {delivery.status === 'Draft' ? <button className="btn btn-primary" disabled={busy} onClick={() => void runAction(() => outboundApi.prepareDelivery(delivery.deliveryId))} type="button">Bắt đầu soạn hàng</button> : null}
             {delivery.status === 'Picking' ? (
               <>
-                <button className="btn btn-primary" disabled={busy} onClick={() => void runAction(() => outboundApi.shipDelivery(delivery.deliveryId, { shippedByEmployeeId: null }))} type="button">Xác nhận xuất kho</button>
+                <button className="btn btn-secondary" disabled={busy} onClick={() => setQualityOpen(true)} type="button">Kiểm tra QC</button>
+                <button
+                  className="btn btn-primary"
+                  disabled={busy || delivery.inspectionHistory[0]?.result !== 'Passed'}
+                  onClick={() => void runAction(() => outboundApi.shipDelivery(delivery.deliveryId, { shippedByEmployeeId: null }))}
+                  type="button"
+                >
+                  Xác nhận xuất kho
+                </button>
                 <button className="btn btn-danger-ghost" disabled={busy} onClick={() => void runAction(() => outboundApi.cancelDelivery(delivery.deliveryId))} type="button">Hủy phiếu</button>
               </>
             ) : null}
@@ -645,6 +705,120 @@ function DeliveryDialog({
           </div>
         </div>
       )}
+      </Modal>
+      {qualityOpen && delivery ? (
+        <DeliveryQualityInspectionDialog
+          delivery={delivery}
+          onClose={() => setQualityOpen(false)}
+          onSaved={() => {
+            setQualityOpen(false)
+            deliveryQuery.reload()
+            onChanged()
+          }}
+        />
+      ) : null}
+    </>
+  )
+}
+
+function DeliveryQualityInspectionDialog({
+  delivery,
+  onClose,
+  onSaved,
+}: {
+  delivery: OutboundDeliveryResponse
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const latest = delivery.inspectionHistory[0]
+  const [checks, setChecks] = useState<SaveOutboundDeliveryQualityCheckRequest[]>(() =>
+    delivery.lines.map(line => {
+      const current = latest?.checks.find(check => check.deliveryDetailId === line.deliveryDetailId)
+      return {
+        deliveryDetailId: line.deliveryDetailId,
+        checkName: current?.checkName ?? 'Visual inspection',
+        result: (current?.result as SaveOutboundDeliveryQualityCheckRequest['result'] | undefined) ?? 'Pending',
+        note: current?.note ?? null,
+      }
+    }),
+  )
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError(null)
+    if (checks.some(check => !check.checkName.trim())) {
+      setError('Nhập nội dung QC cho từng dòng giao hàng.')
+      return
+    }
+
+    setBusy(true)
+    try {
+      await outboundApi.saveDeliveryQualityInspection(delivery.deliveryId, {
+        inspectorEmployeeId: null,
+        note: null,
+        checks: checks.map(check => ({ ...check, checkName: check.checkName.trim() })),
+      })
+      onSaved()
+    } catch (reason) {
+      setError(getErrorMessage(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal description="Lịch sử từng lần QC được lưu riêng. Chỉ QC đạt mới cho phép xác nhận hàng rời kho." onClose={onClose} title="QC trước xuất kho" wide>
+      <form className="form-stack" onSubmit={(event) => void submit(event)}>
+        {error ? <ErrorBanner message={error} /> : null}
+        <div className="table-scroll">
+          <table className="data-table">
+            <thead><tr><th>Sản phẩm / lô</th><th>Nội dung QC</th><th>Kết quả</th></tr></thead>
+            <tbody>
+              {checks.map((check, index) => {
+                const line = delivery.lines.find(item => item.deliveryDetailId === check.deliveryDetailId)
+                return (
+                  <tr key={check.deliveryDetailId}>
+                    <td>{line?.sku} · {line?.lotCode}</td>
+                    <td>
+                      <input
+                        aria-label={`Nội dung QC ${line?.sku ?? ''}`}
+                        maxLength={120}
+                        onChange={event => setChecks(current => current.map((item, itemIndex) =>
+                          itemIndex === index ? { ...item, checkName: event.target.value } : item))}
+                        required
+                        value={check.checkName}
+                      />
+                    </td>
+                    <td>
+                      <select
+                        aria-label={`Kết quả QC ${line?.sku ?? ''}`}
+                        onChange={event => setChecks(current => current.map((item, itemIndex) =>
+                          itemIndex === index
+                            ? { ...item, result: event.target.value as SaveOutboundDeliveryQualityCheckRequest['result'] }
+                            : item))}
+                        value={check.result}
+                      >
+                        <option value="Pending">Chờ kiểm tra</option>
+                        <option value="Pass">Đạt</option>
+                        <option value="Fail">Không đạt</option>
+                        <option value="NotApplicable">Không áp dụng</option>
+                      </select>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="modal-actions">
+          <button className="btn btn-secondary" disabled={busy} onClick={onClose} type="button">Hủy</button>
+          <button className="btn btn-primary" disabled={busy || checks.length === 0} type="submit">
+            {busy ? 'Đang lưu…' : 'Lưu kết quả QC'}
+          </button>
+        </div>
+      </form>
     </Modal>
   )
 }
@@ -702,7 +876,12 @@ function OutboundPage() {
   return (
     <>
       <PageHeading
-        action={tab === 'orders' ? <button className="btn btn-primary" disabled={optionsQuery.loading || options.customers.length === 0} onClick={() => setCreateOpen(true)} type="button">+ Tạo đơn bán</button> : undefined}
+        action={tab === 'orders' ? (
+          <div className="row-actions">
+            <Link className="btn btn-secondary" to="/customers">Quản lý khách hàng</Link>
+            <button className="btn btn-primary" disabled={optionsQuery.loading || options.customers.length === 0} onClick={() => setCreateOpen(true)} type="button">+ Tạo đơn bán</button>
+          </div>
+        ) : undefined}
         description="Quản lý đơn bán, giữ chỗ hàng và theo dõi quá trình xuất kho."
         eyebrow="Nghiệp vụ kho"
         title="Xuất hàng"

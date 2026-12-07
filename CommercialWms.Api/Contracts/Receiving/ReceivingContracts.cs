@@ -124,7 +124,8 @@ public sealed record GoodsReceiptDetailResponse(
     decimal UnitPrice,
     decimal ReceivedQuantity,
     decimal AcceptedQuantity,
-    decimal RejectedQuantity);
+    decimal RejectedQuantity,
+    decimal HeldQuantity);
 
 /// <summary>A quality check recorded for a receipt detail.</summary>
 public sealed record QualityInspectionCheckResponse(
@@ -161,7 +162,8 @@ public sealed record GoodsReceiptResponse(
     string Status,
     string? Note,
     IReadOnlyList<GoodsReceiptDetailResponse> Lines,
-    QualityInspectionResponse? QualityInspection);
+    QualityInspectionResponse? QualityInspection,
+    IReadOnlyList<QualityInspectionResponse> InspectionHistory);
 
 /// <summary>Payload for opening a draft receipt against an approved purchase order.</summary>
 public sealed record CreateGoodsReceiptRequest
