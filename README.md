@@ -2,6 +2,8 @@
 
 CommercialWms.Api is an ASP.NET Core Web API for a commercial warehouse management system. It uses EF Core Code First to map the SQL Server schema and expose APIs for product catalog, suppliers, and related reference data.
 
+For the current cross-session project status, confirmed business rules, migration state, and handoff instructions, see [HO_SO_DU_AN.md](HO_SO_DU_AN.md).
+
 ## Technology
 
 - .NET 10 (SDK 10.0.401 is pinned in `global.json`)

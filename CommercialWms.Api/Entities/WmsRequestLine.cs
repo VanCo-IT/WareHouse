@@ -11,6 +11,7 @@ public sealed class WmsRequestLine
     public int ProductId { get; set; }
     public int UnitId { get; set; }
     public decimal Quantity { get; set; }
+    public decimal? ApprovedQuantity { get; set; }
     public string? Notes { get; set; }
     public WmsRequest? Request { get; set; }
     public WmsRequestLine? OriginalRequestLine { get; set; }

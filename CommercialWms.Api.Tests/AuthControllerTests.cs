@@ -307,8 +307,12 @@ public sealed class AuthControllerTests
                 "Bearer",
                 ClaimTypes.Name,
                 ClaimTypes.Role));
+            var auditActor = AuditActor.FromClaimsPrincipal(tokenPrincipal);
 
             Assert.Equal(profile.SystemRole is null ? [] : [profile.SystemRole], response.User.Roles);
+            Assert.Equal(user.Id.ToString(), auditActor.UserId);
+            Assert.Equal(user.UserName, auditActor.UserName);
+            Assert.Equal(user.EmployeeId, auditActor.EmployeeId);
             if (profile.WarehouseId.HasValue)
             {
                 Assert.Single(response.User.WarehouseScopes, scope =>

@@ -12,6 +12,9 @@ export type WmsRequestStatus =
   | 'Approved'
   | 'Rejected'
   | 'InProgress'
+  | 'PartiallyFulfilled'
+  | 'Shipped'
+  | 'PartiallyReceived'
   | 'Completed'
   | 'Cancelled'
 
@@ -48,6 +51,8 @@ export interface RequestListItem {
   lineCount: number
   createdAt: string
   updatedAt: string
+  originalRequestId: number | null
+  sourceAssignmentVersion: number
 }
 
 export interface RequestDetail {
@@ -61,7 +66,13 @@ export interface RequestDetail {
     unitCode: string
     unitName: string
     quantity: number
+    approvedQuantity: number | null
+    shippedQuantity: number | null
+    receivedQuantity: number
+    qcAcceptedQuantity: number | null
+    qcRejectedQuantity: number | null
     notes: string | null
+    originalRequestLineId: number | null
   }>
   history: Array<{
     requestHistoryId: number
@@ -71,7 +82,89 @@ export interface RequestDetail {
     toStatus: string | null
     comment: string | null
     createdAt: string
+    warehouseId: number | null
+    sourceAssignmentVersion: number | null
   }>
+  stockTransfer: RequestStockTransfer | null
+}
+
+export interface RequestDraftUpdateRequest {
+  reason: string
+  lines: RequestLineCreateRequest[]
+}
+
+export interface RequestStockTransfer {
+  transferId: number
+  transferNumber: string
+  status: string
+  details: RequestStockTransferDetail[]
+}
+
+export interface RequestStockTransferAllocationOptions {
+  sourceWarehouseId: number
+  destinationWarehouseId: number
+  destinationBins: Array<{
+    binId: number
+    binCode: string
+  }>
+}
+
+export interface RequestStockTransferDetail {
+  transferDetailId: number
+  requestLineId: number
+  productId: number
+  sku: string
+  productName: string
+  unitId: number
+  unitCode: string
+  lotId: number
+  lotCode: string
+  sourceBinId: number
+  sourceBinCode: string
+  destinationBinId: number
+  destinationBinCode: string
+  requestedQuantity: number
+  shippedQuantity: number | null
+  receivedQuantity: number
+  qcAcceptedQuantity: number | null
+  qcRejectedQuantity: number | null
+}
+
+export interface StockTransferCreateRequest {
+  details: Array<{
+    requestLineId: number
+    lotId: number
+    sourceBinId: number
+    destinationBinId: number
+    quantity: number
+  }>
+}
+
+export interface StockTransferOperation {
+  operationId: string
+  comment: string
+  details: Array<{
+    transferDetailId: number
+    quantity: number
+  }>
+}
+
+export interface StockTransferQualityOperation {
+  operationId: string
+  comment: string
+  details: Array<{
+    transferDetailId: number
+    qcAcceptedQuantity: number
+    qcRejectedQuantity: number
+  }>
+}
+
+export interface StockTransferCreatedResponse {
+  transferId: number
+  transferNumber: string
+  requestId: number
+  status: string
+  detailCount: number
 }
 
 export interface NotificationSummary {

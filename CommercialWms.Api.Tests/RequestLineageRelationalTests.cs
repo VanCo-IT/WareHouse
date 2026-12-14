@@ -300,6 +300,14 @@ public sealed class RequestLineageRelationalTests
                 SourceAssignmentVersion = 0,
                 CreatedAt = DateTime.UtcNow
             });
+            context.InventoryBalances.Add(new InventoryBalance
+            {
+                LotId = 1,
+                BinId = 1,
+                QuantityOnHand = 2,
+                QuantityReserved = 0,
+                UpdatedAt = DateTime.UtcNow
+            });
             await context.SaveChangesAsync();
 
             var service = new RequestsService(context);

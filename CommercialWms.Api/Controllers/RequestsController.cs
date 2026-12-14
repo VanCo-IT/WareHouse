@@ -42,6 +42,13 @@ public sealed class RequestsController(IRequestsService requestsService) : Contr
         }
     }
 
+    [HttpPut("{id:long}")]
+    public Task<ActionResult<RequestDetailResponse>> UpdateDraftRequest(
+        long id,
+        RequestDraftUpdateRequest request,
+        CancellationToken cancellationToken) =>
+        Run(() => requestsService.UpdateDraftRequestAsync(User, id, request, cancellationToken));
+
     [HttpPost("{id:long}/submit")]
     public Task<ActionResult<RequestDetailResponse>> SubmitRequest(
         long id,
@@ -82,6 +89,24 @@ public sealed class RequestsController(IRequestsService requestsService) : Contr
         CancellationToken cancellationToken) =>
         Run(() => requestsService.ChangeTransferSourceAsync(User, id, request, cancellationToken));
 
+    [HttpGet("{id:long}/stock-transfer-allocation-options")]
+    public async Task<ActionResult<RequestStockTransferAllocationOptionsResponse>> GetStockTransferAllocationOptions(
+        long id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(await requestsService.GetStockTransferAllocationOptionsAsync(
+                User,
+                id,
+                cancellationToken));
+        }
+        catch (RequestOperationException exception)
+        {
+            return ToProblem(exception);
+        }
+    }
+
     [HttpPost("{id:long}/stock-transfer")]
     public async Task<ActionResult<StockTransferResponse>> CreateStockTransfer(
         long id,
@@ -98,6 +123,27 @@ public sealed class RequestsController(IRequestsService requestsService) : Contr
             return ToProblem(exception);
         }
     }
+
+    [HttpPost("{id:long}/ship")]
+    public Task<ActionResult<RequestDetailResponse>> ShipStockTransfer(
+        long id,
+        StockTransferShipmentRequest request,
+        CancellationToken cancellationToken) =>
+        Run(() => requestsService.ShipStockTransferAsync(User, id, request, cancellationToken));
+
+    [HttpPost("{id:long}/receive")]
+    public Task<ActionResult<RequestDetailResponse>> ReceiveStockTransfer(
+        long id,
+        StockTransferReceiptRequest request,
+        CancellationToken cancellationToken) =>
+        Run(() => requestsService.ReceiveStockTransferAsync(User, id, request, cancellationToken));
+
+    [HttpPost("{id:long}/quality")]
+    public Task<ActionResult<RequestDetailResponse>> RecordStockTransferQuality(
+        long id,
+        StockTransferQualityRequest request,
+        CancellationToken cancellationToken) =>
+        Run(() => requestsService.RecordStockTransferQualityAsync(User, id, request, cancellationToken));
 
     [HttpPost("{id:long}/start")]
     public Task<ActionResult<RequestDetailResponse>> StartRequest(

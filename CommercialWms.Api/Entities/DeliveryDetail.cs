@@ -7,4 +7,5 @@ public sealed class DeliveryDetail
     public long SalesOrderDetailId { get; set; }
     public long LotId { get; set; }
     public decimal Quantity { get; set; }
+    public decimal? ActualShippedQuantity { get; set; }
 }

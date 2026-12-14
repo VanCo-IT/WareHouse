@@ -45,9 +45,13 @@ public static class WmsRequestStatuses
     public const string Approved = "Approved";
     public const string Rejected = "Rejected";
     public const string InProgress = "InProgress";
+    public const string PartiallyFulfilled = "PartiallyFulfilled";
+    public const string Shipped = "Shipped";
+    public const string PartiallyReceived = "PartiallyReceived";
     public const string Completed = "Completed";
     public const string Cancelled = "Cancelled";
 
     public static bool IsValid(string value) =>
-        value is Draft or Pending or Approved or Rejected or InProgress or Completed or Cancelled;
+        value is Draft or Pending or Approved or Rejected or InProgress
+            or PartiallyFulfilled or Shipped or PartiallyReceived or Completed or Cancelled;
 }

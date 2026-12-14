@@ -6,13 +6,25 @@ public interface IReceivingService
 {
     Task<IReadOnlyList<PurchaseOrderResponse>> GetPurchaseOrdersAsync(string? status, CancellationToken cancellationToken);
     Task<PurchaseOrderResponse> GetPurchaseOrderAsync(long id, CancellationToken cancellationToken);
-    Task<PurchaseOrderResponse> CreatePurchaseOrderAsync(CreatePurchaseOrderRequest request, CancellationToken cancellationToken);
-    Task<PurchaseOrderResponse> SubmitPurchaseOrderAsync(long id, CancellationToken cancellationToken);
+    Task<PurchaseOrderResponse> CreatePurchaseOrderAsync(
+        CreatePurchaseOrderRequest request,
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null);
+    Task<PurchaseOrderResponse> SubmitPurchaseOrderAsync(
+        long id,
+        int? submittedByEmployeeId,
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null);
     Task<PurchaseOrderResponse> ApprovePurchaseOrderAsync(
         long id,
         int? approvedByEmployeeId,
-        CancellationToken cancellationToken);
-    Task<PurchaseOrderResponse> CancelPurchaseOrderAsync(long id, CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null);
+    Task<PurchaseOrderResponse> CancelPurchaseOrderAsync(
+        long id,
+        int? cancelledByEmployeeId,
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null);
     Task<IReadOnlyList<ProductUnitOptionResponse>> GetProductUnitsAsync(int productId, CancellationToken cancellationToken);
     Task<IReadOnlyList<ReceivingBinOptionResponse>> GetWarehouseBinsAsync(int warehouseId, CancellationToken cancellationToken);
     Task<IReadOnlyList<GoodsReceiptListItemResponse>> GetGoodsReceiptsAsync(
@@ -25,17 +37,30 @@ public interface IReceivingService
         CancellationToken cancellationToken,
         int[]? warehouseScopeIds = null);
     Task<GoodsReceiptResponse> GetGoodsReceiptAsync(long id, CancellationToken cancellationToken);
-    Task<GoodsReceiptResponse> CreateGoodsReceiptAsync(CreateGoodsReceiptRequest request, CancellationToken cancellationToken);
+    Task<GoodsReceiptResponse> CreateGoodsReceiptAsync(
+        CreateGoodsReceiptRequest request,
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null);
     Task<GoodsReceiptResponse> SaveCheckInAsync(
         long id,
         GoodsReceiptCheckInRequest request,
         int? checkedInByEmployeeId,
-        CancellationToken cancellationToken);
-    Task<GoodsReceiptResponse> SaveQualityInspectionAsync(long id, SaveQualityInspectionRequest request, CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null);
+    Task<GoodsReceiptResponse> SaveQualityInspectionAsync(
+        long id,
+        SaveQualityInspectionRequest request,
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null);
     Task<GoodsReceiptResponse> ConfirmGoodsReceiptAsync(
         long id,
         ConfirmGoodsReceiptRequest request,
         int? confirmedByEmployeeId,
-        CancellationToken cancellationToken);
-    Task<GoodsReceiptResponse> CancelGoodsReceiptAsync(long id, CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null);
+    Task<GoodsReceiptResponse> CancelGoodsReceiptAsync(
+        long id,
+        int? cancelledByEmployeeId,
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null);
 }

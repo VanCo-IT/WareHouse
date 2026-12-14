@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   DataTable,
@@ -341,13 +341,6 @@ function ExternalDispatchDetailDialog({
 
   const [message, setMessage] = useState<string | null>(null)
   const latestInspection = dispatch?.inspectionHistory[0]
-  useEffect(() => {
-    if (!dispatch || !latestInspection) return
-    const defaults = Object.fromEntries(dispatch.lines.map(line => {
-      return [line.externalDispatchDetailId, String(line.qcPassedQuantity ?? 0)]
-    }))
-    setShipmentQuantities(defaults)
-  }, [dispatch?.externalDispatchId, latestInspection?.externalDispatchQualityInspectionId])
 
   async function saveInspection() {
     if (!dispatch) return

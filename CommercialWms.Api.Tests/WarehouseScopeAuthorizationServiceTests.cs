@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Reflection;
 using CommercialWms.Api.Contracts.Inventory;
 using CommercialWms.Api.Contracts.Outbound;
+using CommercialWms.Api.Contracts.Receiving;
 using CommercialWms.Api.Controllers;
 using CommercialWms.Api.Data;
 using CommercialWms.Api.Entities;
@@ -200,6 +201,118 @@ public sealed class WarehouseScopeAuthorizationServiceTests
     }
 
     [Fact]
+    public async Task ReceivingAndOutboundControllers_AllowAssignedRolesAndRejectWrongRolesInScope()
+    {
+        await using var context = CreateContext();
+        context.GoodsReceipts.Add(new GoodsReceipt
+        {
+            GoodsReceiptId = 10,
+            ReceiptNumber = "GR-SCOPE",
+            PurchaseOrderId = 100,
+            WarehouseId = 1,
+            ReceivedAt = DateTime.UtcNow,
+            Status = "Draft"
+        });
+        context.Deliveries.Add(new Delivery
+        {
+            DeliveryId = 20,
+            DeliveryNumber = "DL-SCOPE",
+            SalesOrderId = 200,
+            WarehouseId = 1,
+            Status = "Picking"
+        });
+        await context.SaveChangesAsync();
+
+        var authorization = new WarehouseScopeAuthorizationService(context);
+
+        var receivingService = DispatchProxy.Create<IReceivingService, ReceivingServiceProbeProxy>();
+        var receivingProbe = (ReceivingServiceProbeProxy)(object)receivingService;
+        var receivingController = new ReceivingController(receivingService, authorization);
+        SetUser(receivingController, CreateUser(
+            "1:Staff",
+            userId: "staff-user",
+            userName: "warehouse-staff",
+            employeeId: 7));
+        var checkInResult = await receivingController.SaveCheckIn(
+            10,
+            new GoodsReceiptCheckInRequest { Lines = [] },
+            CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(checkInResult.Result);
+        Assert.True(receivingProbe.WasCalled);
+        var receivingActor = Assert.IsType<AuditActor>(receivingProbe.Arguments![^1]);
+        Assert.Equal("staff-user", receivingActor.UserId);
+        Assert.Equal(7, receivingActor.EmployeeId);
+
+        SetUser(receivingController, CreateUser(
+            "1:Manager",
+            userId: "manager-user",
+            userName: "warehouse-manager",
+            employeeId: 6));
+        var managerCheckInResult = await receivingController.SaveCheckIn(
+            10,
+            new GoodsReceiptCheckInRequest { Lines = [] },
+            CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(managerCheckInResult.Result);
+        Assert.Equal(2, receivingProbe.CallCount);
+        var managerActor = Assert.IsType<AuditActor>(receivingProbe.Arguments![^1]);
+        Assert.Equal("manager-user", managerActor.UserId);
+        Assert.Equal(6, managerActor.EmployeeId);
+
+        var deniedReceivingService = DispatchProxy.Create<IReceivingService, ReceivingServiceProbeProxy>();
+        var deniedReceivingProbe = (ReceivingServiceProbeProxy)(object)deniedReceivingService;
+        var deniedReceivingController = new ReceivingController(deniedReceivingService, authorization);
+        SetUser(deniedReceivingController, CreateUser(
+            "1:QualityControl",
+            userId: "qc-user",
+            userName: "warehouse-qc",
+            employeeId: 8));
+        var deniedCheckInResult = await deniedReceivingController.SaveCheckIn(
+            10,
+            new GoodsReceiptCheckInRequest { Lines = [] },
+            CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(deniedCheckInResult.Result);
+        Assert.False(deniedReceivingProbe.WasCalled);
+
+        var outboundService = DispatchProxy.Create<IOutboundService, OutboundServiceProbeProxy>();
+        var outboundProbe = (OutboundServiceProbeProxy)(object)outboundService;
+        var outboundController = new OutboundController(outboundService, authorization);
+        SetUser(outboundController, CreateUser(
+            "1:QualityControl",
+            userId: "qc-user",
+            userName: "warehouse-qc",
+            employeeId: 8));
+        var inspectionResult = await outboundController.SaveDeliveryQualityInspection(
+            20,
+            new SaveOutboundDeliveryQualityInspectionRequest(null, null, []),
+            CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(inspectionResult.Result);
+        Assert.True(outboundProbe.WasCalled);
+        var outboundActor = Assert.IsType<AuditActor>(outboundProbe.Arguments![^1]);
+        Assert.Equal("qc-user", outboundActor.UserId);
+        Assert.Equal(8, outboundActor.EmployeeId);
+
+        var deniedOutboundService = DispatchProxy.Create<IOutboundService, OutboundServiceProbeProxy>();
+        var deniedOutboundProbe = (OutboundServiceProbeProxy)(object)deniedOutboundService;
+        var deniedOutboundController = new OutboundController(deniedOutboundService, authorization);
+        SetUser(deniedOutboundController, CreateUser(
+            "1:Staff",
+            userId: "staff-user",
+            userName: "warehouse-staff",
+            employeeId: 7));
+        var deniedInspectionResult = await deniedOutboundController.SaveDeliveryQualityInspection(
+            20,
+            new SaveOutboundDeliveryQualityInspectionRequest(null, null, []),
+            CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(deniedInspectionResult.Result);
+        Assert.False(deniedOutboundProbe.WasCalled);
+    }
+
+    [Fact]
     public async Task WarehouseA_CannotReadReceiptOrMutateWarehouseBInventoryThroughControllers()
     {
         await using var context = CreateContext();
@@ -285,12 +398,32 @@ public sealed class WarehouseScopeAuthorizationServiceTests
         return new CommercialWmsDbContext(options);
     }
 
-    private static ClaimsPrincipal CreateUser(string? warehouseScope = null, string[]? roles = null)
+    private static ClaimsPrincipal CreateUser(
+        string? warehouseScope = null,
+        string[]? roles = null,
+        string? userId = null,
+        string? userName = null,
+        int? employeeId = null)
     {
         var claims = new List<Claim>();
         if (warehouseScope is not null)
         {
             claims.Add(new Claim("warehouse_scope", warehouseScope));
+        }
+
+        if (userId is not null)
+        {
+            claims.Add(new Claim(ClaimTypes.NameIdentifier, userId));
+        }
+
+        if (userName is not null)
+        {
+            claims.Add(new Claim(ClaimTypes.Name, userName));
+        }
+
+        if (employeeId.HasValue)
+        {
+            claims.Add(new Claim("employee_id", employeeId.Value.ToString()));
         }
 
         if (roles is not null)
@@ -360,6 +493,36 @@ public sealed class WarehouseScopeAuthorizationServiceTests
         {
             WasCalled = true;
             throw new InvalidOperationException($"Unexpected service call: {targetMethod?.Name}");
+        }
+    }
+
+    public class ReceivingServiceProbeProxy : DispatchProxy
+    {
+        public bool WasCalled { get; private set; }
+        public int CallCount { get; private set; }
+        public object?[]? Arguments { get; private set; }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            WasCalled = true;
+            CallCount++;
+            Arguments = args;
+            return Task.FromResult<GoodsReceiptResponse>(null!);
+        }
+    }
+
+    public class OutboundServiceProbeProxy : DispatchProxy
+    {
+        public bool WasCalled { get; private set; }
+        public int CallCount { get; private set; }
+        public object?[]? Arguments { get; private set; }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            WasCalled = true;
+            CallCount++;
+            Arguments = args;
+            return Task.FromResult<OutboundDeliveryResponse>(null!);
         }
     }
 }

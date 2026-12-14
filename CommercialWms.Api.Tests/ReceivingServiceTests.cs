@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Security.Claims;
+using System.Text.Json;
 using CommercialWms.Api.Contracts.Receiving;
 using CommercialWms.Api.Data;
 using CommercialWms.Api.Entities;
@@ -110,6 +112,223 @@ public sealed class ReceivingServiceTests
         Assert.Empty(await context.InventoryTransactions.ToListAsync());
     }
 
+    [Fact]
+    public async Task ConfirmReceipt_PostsAcceptedPartialQuantityOnce()
+    {
+        await using var context = await CreateContextAsync(receiptLineCount: 1, receivedLineCount: 1);
+        var receiptRecord = await context.GoodsReceipts.SingleAsync();
+        receiptRecord.ReceivedByEmployeeId = 7;
+        var line = await context.GoodsReceiptDetails.SingleAsync();
+        await context.SaveChangesAsync();
+        var service = new ReceivingService(context);
+        var actor = AuditActor.FromClaimsPrincipal(CreatePrincipal(
+            (ClaimTypes.NameIdentifier, "42"),
+            (ClaimTypes.Name, "receiving-manager"),
+            ("employee_id", "8")));
+        await service.SaveCheckInAsync(
+            1,
+            new GoodsReceiptCheckInRequest
+            {
+                Lines =
+                [
+                    new GoodsReceiptCheckInLineRequest
+                    {
+                        GoodsReceiptDetailId = line.GoodsReceiptDetailId,
+                        ReceivedQuantity = 10,
+                        AcceptedQuantity = 6,
+                        RejectedQuantity = 4
+                    }
+                ]
+            },
+            actor.EmployeeId,
+            CancellationToken.None,
+            actor);
+        await service.SaveQualityInspectionAsync(
+            1,
+            CreateInspection("Pass"),
+            CancellationToken.None,
+            actor);
+        var request = new ConfirmGoodsReceiptRequest
+        {
+            Putaway =
+            [
+                new GoodsReceiptPutawayItemRequest
+                {
+                    GoodsReceiptDetailId = line.GoodsReceiptDetailId,
+                    Quantity = 6,
+                    LotCode = "LOT-ACCEPTED",
+                    ManufacturerId = 1,
+                    CountryId = 1,
+                    BinId = 1
+                }
+            ]
+        };
+
+        var receipt = await service.ConfirmGoodsReceiptAsync(
+            1,
+            request,
+            actor.EmployeeId,
+            CancellationToken.None,
+            actor);
+
+        Assert.Equal("PartiallyAccepted", receipt.Status);
+        Assert.Equal(10m, receipt.Lines.Single().ReceivedQuantity);
+        Assert.Equal(6m, receipt.Lines.Single().AcceptedQuantity);
+        Assert.Equal(4m, receipt.Lines.Single().RejectedQuantity);
+        Assert.Equal(6m, (await context.InventoryBalances.SingleAsync()).QuantityOnHand);
+        var transaction = Assert.Single(await context.InventoryTransactions.ToListAsync());
+        Assert.Equal("Receipt", transaction.TransactionType);
+        Assert.Equal(6m, transaction.QuantityChange);
+        Assert.Equal(8, transaction.CreatedByEmployeeId);
+        Assert.NotEqual(receiptRecord.ReceivedByEmployeeId, transaction.CreatedByEmployeeId);
+
+        foreach (var action in new[]
+                 {
+                     "GoodsReceiptCheckedIn",
+                     "GoodsReceiptQualityInspected",
+                     "GoodsReceiptFinalized"
+                 })
+        {
+            var actionAudit = await context.AuditLogs.SingleAsync(item => item.ActionName == action);
+            Assert.Equal(8, actionAudit.EmployeeId);
+            Assert.Equal("42", GetAuditActorValue(actionAudit.NewValues, "UserId"));
+            Assert.Equal(1, GetAuditValue<int>(actionAudit.NewValues, "WarehouseId"));
+        }
+
+        var retry = await Record.ExceptionAsync(() => service.ConfirmGoodsReceiptAsync(
+            1,
+            request,
+            null,
+            CancellationToken.None));
+
+        AssertReceivingError(retry, 409);
+        Assert.Single(await context.InventoryTransactions.ToListAsync());
+        Assert.Equal(6m, (await context.InventoryBalances.SingleAsync()).QuantityOnHand);
+    }
+
+    [Fact]
+    public async Task FailedQualityCheck_PreventsAcceptedQuantityFromEnteringInventory()
+    {
+        await using var context = await CreateContextAsync(receiptLineCount: 1, receivedLineCount: 1);
+        var line = await context.GoodsReceiptDetails.SingleAsync();
+        line.ReceivedQuantity = 10;
+        line.AcceptedQuantity = 6;
+        line.RejectedQuantity = 4;
+        await context.SaveChangesAsync();
+        var service = new ReceivingService(context);
+        await service.SaveQualityInspectionAsync(1, CreateInspection("Fail"), CancellationToken.None);
+
+        var exception = await Record.ExceptionAsync(() => service.ConfirmGoodsReceiptAsync(
+            1,
+            new ConfirmGoodsReceiptRequest
+            {
+                Putaway =
+                [
+                    new GoodsReceiptPutawayItemRequest
+                    {
+                        GoodsReceiptDetailId = line.GoodsReceiptDetailId,
+                        Quantity = 6,
+                        LotCode = "LOT-REJECTED",
+                        ManufacturerId = 1,
+                        CountryId = 1,
+                        BinId = 1
+                    }
+                ]
+            },
+            null,
+            CancellationToken.None));
+
+        AssertReceivingError(exception, 409);
+        Assert.Empty(await context.InventoryBalances.ToListAsync());
+        Assert.Empty(await context.InventoryTransactions.ToListAsync());
+        Assert.Equal("Checking", (await context.GoodsReceipts.SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task PurchaseOrderCreationAndSubmission_AreRecordedInAuditHistory()
+    {
+        await using var context = await CreateContextAsync(receiptLineCount: 1, receivedLineCount: 0);
+        context.Employees.Add(new Employee
+        {
+            EmployeeId = 7,
+            EmployeeCode = "EMP-AUDIT-7",
+            FullName = "Linked Audit Employee"
+        });
+        await context.SaveChangesAsync();
+
+        var service = new ReceivingService(context);
+        var linkedActor = AuditActor.FromClaimsPrincipal(CreatePrincipal(
+            (ClaimTypes.NameIdentifier, "42"),
+            (ClaimTypes.Name, "linked-user"),
+            ("employee_id", "7")));
+        var unlinkedAdminActor = AuditActor.FromClaimsPrincipal(CreatePrincipal(
+            (ClaimTypes.NameIdentifier, "1"),
+            (ClaimTypes.Name, "admin-without-employee")));
+        var created = await service.CreatePurchaseOrderAsync(
+            new CreatePurchaseOrderRequest
+            {
+                SupplierId = 1,
+                CurrencyId = 1,
+                ExchangeRate = 1,
+                OrderDate = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+                CreatedByEmployeeId = linkedActor.EmployeeId,
+                Lines =
+                [
+                    new CreatePurchaseOrderLineRequest
+                    {
+                        ProductId = 1,
+                        UnitId = 1,
+                        OrderedQuantity = 5,
+                        UnitPrice = 2
+                    }
+                ]
+            },
+            CancellationToken.None,
+            linkedActor);
+
+        var submitted = await service.SubmitPurchaseOrderAsync(
+            created.PurchaseOrderId,
+            null,
+            CancellationToken.None,
+            unlinkedAdminActor);
+
+        Assert.Equal("Submitted", submitted.Status);
+        var createdAudit = await context.AuditLogs.SingleAsync(item => item.ActionName == "PurchaseOrderCreated");
+        Assert.Equal(7, createdAudit.EmployeeId);
+        Assert.Equal("42", GetAuditActorValue(createdAudit.NewValues, "UserId"));
+        Assert.Equal("linked-user", GetAuditActorValue(createdAudit.NewValues, "UserName"));
+
+        var submittedAudit = await context.AuditLogs.SingleAsync(item => item.ActionName == "PurchaseOrderSubmitted");
+        Assert.Null(submittedAudit.EmployeeId);
+        Assert.Equal("1", GetAuditActorValue(submittedAudit.NewValues, "UserId"));
+        Assert.Equal("admin-without-employee", GetAuditActorValue(submittedAudit.NewValues, "UserName"));
+    }
+
+    private static ClaimsPrincipal CreatePrincipal(params (string Type, string Value)[] claims)
+    {
+        return new ClaimsPrincipal(new ClaimsIdentity(
+            claims.Select(claim => new Claim(claim.Type, claim.Value)),
+            "Bearer"));
+    }
+
+    private static string? GetAuditActorValue(string? json, string propertyName)
+    {
+        using var document = JsonDocument.Parse(json!);
+        return document.RootElement
+            .GetProperty("Actor")
+            .GetProperty(propertyName)
+            .GetString();
+    }
+
+    private static T GetAuditValue<T>(string? json, string propertyName)
+    {
+        using var document = JsonDocument.Parse(json!);
+        return document.RootElement
+            .GetProperty("Values")
+            .GetProperty(propertyName)
+            .Deserialize<T>()!;
+    }
+
     private static SaveQualityInspectionRequest CreateInspection(string result)
     {
         return new SaveQualityInspectionRequest
@@ -173,6 +392,36 @@ public sealed class ReceivingServiceTests
             CategoryName = "Test Category"
         });
         context.Units.Add(new Unit { UnitId = 1, UnitCode = "EA", UnitName = "Each" });
+        context.Countries.Add(new Country
+        {
+            CountryId = 1,
+            CountryCode = "TST",
+            CountryName = "Test Country"
+        });
+        context.Manufacturers.Add(new Manufacturer
+        {
+            ManufacturerId = 1,
+            ManufacturerCode = "MFR-TEST",
+            ManufacturerName = "Test Manufacturer",
+            CountryId = 1
+        });
+        context.WarehouseZones.Add(new WarehouseZone
+        {
+            ZoneId = 1,
+            WarehouseId = 1,
+            ZoneCode = "Z1",
+            ZoneName = "Test Zone"
+        });
+        context.WarehouseAisles.Add(new WarehouseAisle { AisleId = 1, ZoneId = 1, AisleCode = "A1" });
+        context.WarehouseRacks.Add(new WarehouseRack { RackId = 1, AisleId = 1, RackCode = "R1" });
+        context.WarehouseShelves.Add(new WarehouseShelf { ShelfId = 1, RackId = 1, ShelfCode = "S1" });
+        context.WarehouseBins.Add(new WarehouseBin
+        {
+            BinId = 1,
+            ShelfId = 1,
+            BinCode = "B1",
+            IsActive = true
+        });
         context.PurchaseOrders.Add(new PurchaseOrder
         {
             PurchaseOrderId = 1,
@@ -200,6 +449,22 @@ public sealed class ReceivingServiceTests
                 SKU = $"SKU-{index}",
                 ProductName = $"Product {index}",
                 CategoryId = 1
+            });
+            context.ProductUnits.Add(new ProductUnit
+            {
+                ProductUnitId = index,
+                ProductId = index,
+                UnitId = 1,
+                ConversionToBase = 1,
+                IsBaseUnit = true
+            });
+            context.SupplierProducts.Add(new SupplierProduct
+            {
+                SupplierProductId = index,
+                SupplierId = 1,
+                ProductId = index,
+                ManufacturerId = 1,
+                IsActive = true
             });
             context.PurchaseOrderDetails.Add(new PurchaseOrderDetail
             {

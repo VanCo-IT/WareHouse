@@ -20,11 +20,7 @@ const operationalItems = [
   { label: 'Tồn kho', path: '/inventory', symbol: 'TK' },
   { label: 'Xuất hàng', path: '/outbound', symbol: 'XH' },
   { label: 'Xuất hàng ngoài', path: '/external-dispatches', symbol: 'XN' },
-]
-
-const plannedItems = [
   { label: 'Báo cáo', path: '/reports', symbol: 'BC' },
-  { label: 'Cài đặt', path: '/settings', symbol: 'CD' },
 ]
 
 interface AppLayoutProps {
@@ -76,13 +72,6 @@ function AppLayout({ user, onLogout }: AppLayoutProps) {
             <NavLink className="nav-link" key={item.path} to={item.path}>
               <span className="nav-symbol">{item.symbol}</span>
               <span className="nav-link-label">{item.label}</span>
-            </NavLink>
-          ))}
-          {plannedItems.map((item) => (
-            <NavLink className="nav-link" key={item.path} to={item.path}>
-              <span className="nav-symbol">{item.symbol}</span>
-              <span className="nav-link-label">{item.label}</span>
-              <span className="nav-status">Đang phát triển</span>
             </NavLink>
           ))}
         </nav>

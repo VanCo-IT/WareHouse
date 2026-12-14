@@ -20,6 +20,12 @@ public interface IRequestsService
         RequestCreateRequest request,
         CancellationToken cancellationToken);
 
+    Task<RequestDetailResponse> UpdateDraftRequestAsync(
+        ClaimsPrincipal actor,
+        long requestId,
+        RequestDraftUpdateRequest request,
+        CancellationToken cancellationToken);
+
     Task<RequestDetailResponse> SubmitRequestAsync(
         ClaimsPrincipal actor,
         long requestId,
@@ -51,10 +57,33 @@ public interface IRequestsService
         RequestTransferSourceUpdateRequest request,
         CancellationToken cancellationToken);
 
+    Task<RequestStockTransferAllocationOptionsResponse> GetStockTransferAllocationOptionsAsync(
+        ClaimsPrincipal actor,
+        long requestId,
+        CancellationToken cancellationToken);
+
     Task<StockTransferResponse> CreateStockTransferAsync(
         ClaimsPrincipal actor,
         long requestId,
         StockTransferCreateRequest request,
+        CancellationToken cancellationToken);
+
+    Task<RequestDetailResponse> ShipStockTransferAsync(
+        ClaimsPrincipal actor,
+        long requestId,
+        StockTransferShipmentRequest operation,
+        CancellationToken cancellationToken);
+
+    Task<RequestDetailResponse> ReceiveStockTransferAsync(
+        ClaimsPrincipal actor,
+        long requestId,
+        StockTransferReceiptRequest operation,
+        CancellationToken cancellationToken);
+
+    Task<RequestDetailResponse> RecordStockTransferQualityAsync(
+        ClaimsPrincipal actor,
+        long requestId,
+        StockTransferQualityRequest operation,
         CancellationToken cancellationToken);
 
     Task<RequestDetailResponse> StartRequestAsync(

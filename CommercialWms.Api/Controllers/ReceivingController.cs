@@ -57,7 +57,8 @@ public sealed class ReceivingController(
         {
             var response = await receivingService.CreatePurchaseOrderAsync(
                 request with { CreatedByEmployeeId = warehouseAuthorization.GetEmployeeId(User) },
-                cancellationToken);
+                cancellationToken,
+                AuditActor.FromClaimsPrincipal(User));
             return CreatedAtAction(nameof(GetPurchaseOrder), new { id = response.PurchaseOrderId }, response);
         }
         catch (ReceivingOperationException exception)
@@ -78,7 +79,11 @@ public sealed class ReceivingController(
         {
             return Forbid();
         }
-        return await Run(() => receivingService.SubmitPurchaseOrderAsync(id, cancellationToken));
+        return await Run(() => receivingService.SubmitPurchaseOrderAsync(
+            id,
+            warehouseAuthorization.GetEmployeeId(User),
+            cancellationToken,
+            AuditActor.FromClaimsPrincipal(User)));
     }
 
     [HttpPost("purchase-orders/{id:long}/approve")]
@@ -96,7 +101,8 @@ public sealed class ReceivingController(
         return await Run(() => receivingService.ApprovePurchaseOrderAsync(
             id,
             warehouseAuthorization.GetEmployeeId(User),
-            cancellationToken));
+            cancellationToken,
+            AuditActor.FromClaimsPrincipal(User)));
     }
 
     [HttpPost("purchase-orders/{id:long}/cancel")]
@@ -111,7 +117,11 @@ public sealed class ReceivingController(
         {
             return Forbid();
         }
-        return await Run(() => receivingService.CancelPurchaseOrderAsync(id, cancellationToken));
+        return await Run(() => receivingService.CancelPurchaseOrderAsync(
+            id,
+            warehouseAuthorization.GetEmployeeId(User),
+            cancellationToken,
+            AuditActor.FromClaimsPrincipal(User)));
     }
 
     [HttpGet("products/{productId:int}/units")]
@@ -207,7 +217,8 @@ public sealed class ReceivingController(
         {
             var response = await receivingService.CreateGoodsReceiptAsync(
                 request with { ReceivedByEmployeeId = warehouseAuthorization.GetEmployeeId(User) },
-                cancellationToken);
+                cancellationToken,
+                AuditActor.FromClaimsPrincipal(User));
             return CreatedAtAction(nameof(GetGoodsReceipt), new { id = response.GoodsReceiptId }, response);
         }
         catch (ReceivingOperationException exception)
@@ -239,7 +250,8 @@ public sealed class ReceivingController(
             id,
             request,
             warehouseAuthorization.GetEmployeeId(User),
-            cancellationToken));
+            cancellationToken,
+            AuditActor.FromClaimsPrincipal(User)));
     }
 
     [HttpPut("receipts/{id:long}/quality-inspection")]
@@ -264,7 +276,8 @@ public sealed class ReceivingController(
         return await Run(() => receivingService.SaveQualityInspectionAsync(
             id,
             request with { InspectorEmployeeId = warehouseAuthorization.GetEmployeeId(User) },
-            cancellationToken));
+            cancellationToken,
+            AuditActor.FromClaimsPrincipal(User)));
     }
 
     [HttpPost("receipts/{id:long}/confirm")]
@@ -289,7 +302,8 @@ public sealed class ReceivingController(
             id,
             request,
             warehouseAuthorization.GetEmployeeId(User),
-            cancellationToken));
+            cancellationToken,
+            AuditActor.FromClaimsPrincipal(User)));
     }
 
     [HttpPost("receipts/{id:long}/cancel")]
@@ -308,7 +322,11 @@ public sealed class ReceivingController(
         {
             return NotFound();
         }
-        return await Run(() => receivingService.CancelGoodsReceiptAsync(id, cancellationToken));
+        return await Run(() => receivingService.CancelGoodsReceiptAsync(
+            id,
+            warehouseAuthorization.GetEmployeeId(User),
+            cancellationToken,
+            AuditActor.FromClaimsPrincipal(User)));
     }
 
     private async Task<ActionResult<T>> Run<T>(Func<Task<T>> operation)

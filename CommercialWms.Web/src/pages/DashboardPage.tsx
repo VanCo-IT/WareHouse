@@ -2,6 +2,11 @@ import { Link } from 'react-router-dom'
 import { ErrorBanner, PageHeading } from '../components/Ui'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { apiRoutes } from '../services/catalogApi'
+import { inventoryRoutes } from '../services/inventoryApi'
+import { receivingRoutes } from '../services/receivingApi'
+import { outboundRoutes } from '../services/outboundApi'
+import type { InventoryStockPageResponse } from '../types/contracts'
+import type { OutboundPageResponse, OutboundOrderListItemResponse } from '../types/contracts'
 import type {
   BrandResponse,
   CategoryResponse,
@@ -21,7 +26,10 @@ function DashboardPage() {
   const categories = useApiQuery<CategoryResponse[]>(apiRoutes.categories)
   const brands = useApiQuery<BrandResponse[]>(apiRoutes.brands)
   const suppliers = useApiQuery<SupplierResponse[]>(apiRoutes.suppliers)
-  const queries = [products, categories, brands, suppliers]
+  const stock = useApiQuery<InventoryStockPageResponse>(inventoryRoutes.stock)
+  const receipts = useApiQuery<unknown[]>(receivingRoutes.receipts)
+  const orders = useApiQuery<OutboundPageResponse<OutboundOrderListItemResponse>>(outboundRoutes.orders)
+  const queries = [products, categories, brands, suppliers, stock, receipts, orders]
   const firstError = queries.find((query) => query.error)
 
   const counts = [
@@ -67,18 +75,51 @@ function DashboardPage() {
         })}
       </div>
 
+      <section className="panel dashboard-operations">
+        <div>
+          <div className="eyebrow">Hoạt động kho</div>
+          <h2>Dữ liệu vận hành hiện tại</h2>
+        </div>
+        <div className="dashboard-grid dashboard-grid-operations">
+          <Link className="metric-card panel" to="/inventory">
+            <span className="metric-symbol">TK</span>
+            <span className="metric-copy">
+              <span className="metric-label">Tồn khả dụng</span>
+              <strong className="metric-value">{stock.loading ? '…' : stock.error ? '—' : stock.data?.totalAvailable.toLocaleString('vi-VN') ?? '0'}</strong>
+              <span className="metric-footnote">Lấy trực tiếp từ số dư kho</span>
+            </span>
+          </Link>
+          <Link className="metric-card panel" to="/receiving">
+            <span className="metric-symbol">NH</span>
+            <span className="metric-copy">
+              <span className="metric-label">Phiếu nhập</span>
+              <strong className="metric-value">{receipts.loading ? '…' : receipts.error ? '—' : receipts.data?.length ?? 0}</strong>
+              <span className="metric-footnote">Chứng từ nhập kho</span>
+            </span>
+          </Link>
+          <Link className="metric-card panel" to="/outbound">
+            <span className="metric-symbol">XH</span>
+            <span className="metric-copy">
+              <span className="metric-label">Đơn xuất</span>
+              <strong className="metric-value">{orders.loading ? '…' : orders.error ? '—' : orders.data?.totalCount ?? 0}</strong>
+              <span className="metric-footnote">Đơn bán hiện có</span>
+            </span>
+          </Link>
+        </div>
+      </section>
+
       <section className="panel dashboard-note">
         <div>
           <div className="eyebrow">Trạng thái tích hợp</div>
-          <h2>Danh mục đang kết nối API thật</h2>
+          <h2>Hệ thống đang kết nối API thật</h2>
           <p>
-            Các số liệu phía trên lấy từ endpoint danh mục. Dashboard nghiệp vụ kho sẽ được bổ sung
-            khi backend có API tồn kho, nhập hàng và xuất hàng.
+            Số liệu danh mục và vận hành được lấy trực tiếp từ Commercial WMS; trạng thái “—” có nghĩa
+            dữ liệu API tương ứng đang không tải được.
           </p>
         </div>
         <span className="live-indicator">
-          <span />
-          API trực tiếp
+          <span className={firstError ? 'offline' : ''} />
+          {firstError ? 'Một số API lỗi' : 'API trực tiếp'}
         </span>
       </section>
     </>

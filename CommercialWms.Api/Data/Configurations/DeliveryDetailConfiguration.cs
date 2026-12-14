@@ -8,7 +8,12 @@ public sealed class DeliveryDetailConfiguration : IEntityTypeConfiguration<Deliv
 {
     public void Configure(EntityTypeBuilder<DeliveryDetail> builder)
     {
-        builder.ToTable("DeliveryDetails");
+        builder.ToTable("DeliveryDetails", tableBuilder =>
+        {
+            tableBuilder.HasCheckConstraint(
+                "CK_DeliveryDetails_ActualShippedQuantity",
+                "([ActualShippedQuantity] IS NULL OR ([ActualShippedQuantity] >= 0 AND [ActualShippedQuantity] <= [Quantity]))");
+        });
         builder.HasKey(x => x.DeliveryDetailId);
 
         builder.Property(x => x.DeliveryDetailId)
@@ -33,6 +38,11 @@ public sealed class DeliveryDetailConfiguration : IEntityTypeConfiguration<Deliv
             .HasColumnType("decimal(18,3)")
             .HasPrecision(18, 3)
             .IsRequired(true);
+        builder.Property(x => x.ActualShippedQuantity)
+            .HasColumnName("ActualShippedQuantity")
+            .HasColumnType("decimal(18,3)")
+            .HasPrecision(18, 3)
+            .IsRequired(false);
 
         builder.HasOne<Delivery>()
             .WithMany()

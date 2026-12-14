@@ -108,7 +108,8 @@ public sealed class OutboundController(
         {
             var response = await outboundService.CreateOrderAsync(
                 request with { CreatedByEmployeeId = warehouseAuthorization.GetEmployeeId(User) },
-                cancellationToken);
+                cancellationToken,
+                AuditActor.FromClaimsPrincipal(User));
             return CreatedAtAction(nameof(GetOrder), new { id = response.SalesOrderId }, response);
         }
         catch (OutboundOperationException exception)
@@ -133,7 +134,8 @@ public sealed class OutboundController(
         return await Run(() => outboundService.ApproveOrderAsync(
             id,
             warehouseAuthorization.GetEmployeeId(User),
-            cancellationToken));
+            cancellationToken,
+            AuditActor.FromClaimsPrincipal(User)));
     }
 
     [HttpPost("orders/{id:long}/confirm")]
@@ -160,7 +162,8 @@ public sealed class OutboundController(
             id,
             request with { AllocatedByEmployeeId = employeeId },
             cancellationToken,
-            employeeId));
+            employeeId,
+            AuditActor.FromClaimsPrincipal(User)));
     }
 
     [HttpPost("orders/{id:long}/cancel")]
@@ -176,7 +179,11 @@ public sealed class OutboundController(
         {
             return NotFound();
         }
-        return await Run(() => outboundService.CancelOrderAsync(id, cancellationToken));
+        return await Run(() => outboundService.CancelOrderAsync(
+            id,
+            cancellationToken,
+            warehouseAuthorization.GetEmployeeId(User),
+            AuditActor.FromClaimsPrincipal(User)));
     }
 
     [HttpGet("deliveries")]
@@ -239,7 +246,8 @@ public sealed class OutboundController(
         return await Run(() => outboundService.PrepareDeliveryAsync(
             id,
             cancellationToken,
-            warehouseAuthorization.GetEmployeeId(User)));
+            warehouseAuthorization.GetEmployeeId(User),
+            AuditActor.FromClaimsPrincipal(User)));
     }
 
     [HttpPut("deliveries/{id:long}/quality-inspection")]
@@ -265,7 +273,8 @@ public sealed class OutboundController(
         return await Run(() => outboundService.SaveDeliveryQualityInspectionAsync(
             id,
             request with { InspectorEmployeeId = warehouseAuthorization.GetEmployeeId(User) },
-            cancellationToken));
+            cancellationToken,
+            AuditActor.FromClaimsPrincipal(User)));
     }
 
     [HttpPost("deliveries/{id:long}/ship")]
@@ -290,7 +299,8 @@ public sealed class OutboundController(
         return await Run(() => outboundService.ShipDeliveryAsync(
             id,
             request with { ShippedByEmployeeId = warehouseAuthorization.GetEmployeeId(User) },
-            cancellationToken));
+            cancellationToken,
+            AuditActor.FromClaimsPrincipal(User)));
     }
 
     [HttpPost("deliveries/{id:long}/delivered")]
@@ -313,7 +323,8 @@ public sealed class OutboundController(
         return await Run(() => outboundService.MarkDeliveredAsync(
             id,
             cancellationToken,
-            warehouseAuthorization.GetEmployeeId(User)));
+            warehouseAuthorization.GetEmployeeId(User),
+            AuditActor.FromClaimsPrincipal(User)));
     }
 
     [HttpPost("deliveries/{id:long}/cancel")]
@@ -335,7 +346,8 @@ public sealed class OutboundController(
         return await Run(() => outboundService.CancelDeliveryAsync(
             id,
             cancellationToken,
-            warehouseAuthorization.GetEmployeeId(User)));
+            warehouseAuthorization.GetEmployeeId(User),
+            AuditActor.FromClaimsPrincipal(User)));
     }
 
     private async Task<ActionResult<T>> Run<T>(Func<Task<T>> operation)

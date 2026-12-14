@@ -14,5 +14,8 @@ public sealed class StockTransferDetail
     public int SourceBinId { get; set; }
     public int DestinationBinId { get; set; }
     public decimal RequestedQuantity { get; set; }
+    public decimal? ShippedQuantity { get; set; }
     public decimal ReceivedQuantity { get; set; }
+    public decimal? QcAcceptedQuantity { get; set; }
+    public decimal? QcRejectedQuantity { get; set; }
 }

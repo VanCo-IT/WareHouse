@@ -27,20 +27,27 @@ public interface IOutboundService
 
     Task<OutboundOrderResponse> CreateOrderAsync(
         CreateOutboundOrderRequest request,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null);
 
     Task<OutboundOrderResponse> ApproveOrderAsync(
         long id,
         int? approvedByEmployeeId,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null);
 
     Task<OutboundOrderResponse> ConfirmOrderAsync(
         long id,
         ConfirmOutboundOrderRequest request,
         CancellationToken cancellationToken,
-        int? allocatedByEmployeeId = null);
+        int? allocatedByEmployeeId = null,
+        AuditActor? auditActor = null);
 
-    Task<OutboundOrderResponse> CancelOrderAsync(long id, CancellationToken cancellationToken);
+    Task<OutboundOrderResponse> CancelOrderAsync(
+        long id,
+        CancellationToken cancellationToken,
+        int? cancelledByEmployeeId = null,
+        AuditActor? auditActor = null);
 
     Task<OutboundPageResponse<OutboundDeliveryListItemResponse>> GetDeliveriesAsync(
         string? search,
@@ -55,25 +62,30 @@ public interface IOutboundService
     Task<OutboundDeliveryResponse> PrepareDeliveryAsync(
         long id,
         CancellationToken cancellationToken,
-        int? preparedByEmployeeId = null);
+        int? preparedByEmployeeId = null,
+        AuditActor? auditActor = null);
 
     Task<OutboundDeliveryResponse> SaveDeliveryQualityInspectionAsync(
         long id,
         SaveOutboundDeliveryQualityInspectionRequest request,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null);
 
     Task<OutboundDeliveryResponse> ShipDeliveryAsync(
         long id,
         ShipOutboundDeliveryRequest request,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null);
 
     Task<OutboundDeliveryResponse> MarkDeliveredAsync(
         long id,
         CancellationToken cancellationToken,
-        int? deliveredByEmployeeId = null);
+        int? deliveredByEmployeeId = null,
+        AuditActor? auditActor = null);
 
     Task<OutboundDeliveryResponse> CancelDeliveryAsync(
         long id,
         CancellationToken cancellationToken,
-        int? cancelledByEmployeeId = null);
+        int? cancelledByEmployeeId = null,
+        AuditActor? auditActor = null);
 }

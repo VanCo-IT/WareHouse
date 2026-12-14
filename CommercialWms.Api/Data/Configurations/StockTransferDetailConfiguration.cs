@@ -12,6 +12,15 @@ public sealed class StockTransferDetailConfiguration : IEntityTypeConfiguration<
         {
             tableBuilder.HasCheckConstraint("CK_StockTransferDetails_Received", "(([ReceivedQuantity]<=[RequestedQuantity]))");
             tableBuilder.HasCheckConstraint(
+                "CK_StockTransferDetails_Shipped",
+                "([ShippedQuantity] IS NULL OR ([ShippedQuantity] >= 0 AND [ShippedQuantity] <= [RequestedQuantity]))");
+            tableBuilder.HasCheckConstraint(
+                "CK_StockTransferDetails_ReceivedWithinShipped",
+                "([ShippedQuantity] IS NULL OR [ReceivedQuantity] <= [ShippedQuantity])");
+            tableBuilder.HasCheckConstraint(
+                "CK_StockTransferDetails_QcWithinReceived",
+                "(([QcAcceptedQuantity] IS NULL AND [QcRejectedQuantity] IS NULL) OR ([QcAcceptedQuantity] IS NOT NULL AND [QcRejectedQuantity] IS NOT NULL AND [QcAcceptedQuantity] >= 0 AND [QcRejectedQuantity] >= 0 AND [QcAcceptedQuantity] + [QcRejectedQuantity] <= [ReceivedQuantity]))");
+            tableBuilder.HasCheckConstraint(
                 "CK_StockTransferDetails_Lineage",
                 "(([LineageKind]='Legacy' AND [WmsRequestId] IS NULL AND [WmsRequestIdKey]=0 AND [WmsRequestLineId] IS NULL AND [UnitId] IS NULL) OR ([LineageKind]='Request' AND [WmsRequestId] IS NOT NULL AND [WmsRequestIdKey]=[WmsRequestId] AND [WmsRequestLineId] IS NOT NULL AND [UnitId] IS NOT NULL))");
         });
@@ -63,6 +72,18 @@ public sealed class StockTransferDetailConfiguration : IEntityTypeConfiguration<
             .HasPrecision(18, 3)
             .HasDefaultValueSql("((0))")
             .IsRequired(true);
+        builder.Property(x => x.ShippedQuantity)
+            .HasColumnType("decimal(18,3)")
+            .HasPrecision(18, 3)
+            .IsRequired(false);
+        builder.Property(x => x.QcAcceptedQuantity)
+            .HasColumnType("decimal(18,3)")
+            .HasPrecision(18, 3)
+            .IsRequired(false);
+        builder.Property(x => x.QcRejectedQuantity)
+            .HasColumnType("decimal(18,3)")
+            .HasPrecision(18, 3)
+            .IsRequired(false);
 
         builder.HasIndex(x => new { x.TransferId, x.WmsRequestLineId })
             .HasDatabaseName("IX_StockTransferDetails_TransferId_WmsRequestLineId")

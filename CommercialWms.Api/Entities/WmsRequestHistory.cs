@@ -11,6 +11,8 @@ public sealed class WmsRequestHistory
     public string? Comment { get; set; }
     public int? WarehouseId { get; set; }
     public int? SourceAssignmentVersion { get; set; }
+    public Guid? OperationId { get; set; }
+    public string? OperationPayloadHash { get; set; }
     public DateTime CreatedAt { get; set; }
     public WmsRequest? Request { get; set; }
 }

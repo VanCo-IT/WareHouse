@@ -15,7 +15,7 @@ public sealed class WmsRequestConfiguration : IEntityTypeConfiguration<WmsReques
                 "([RequestType] IN ('Inbound','Outbound','Transfer','StockCount','Disposal','Discrepancy'))");
             table.HasCheckConstraint(
                 "CK_WmsRequests_Status",
-                "([Status] IN ('Draft','Pending','Approved','Rejected','InProgress','Completed','Cancelled'))");
+                "([Status] IN ('Draft','Pending','Approved','Rejected','InProgress','PartiallyFulfilled','Shipped','PartiallyReceived','Completed','Cancelled'))");
             table.HasCheckConstraint(
                 "CK_WmsRequests_OriginalRequestKey",
                 "(([OriginalRequestId] IS NULL AND [OriginalRequestIdKey]=0) OR ([OriginalRequestId] IS NOT NULL AND [OriginalRequestIdKey]=[OriginalRequestId]))");

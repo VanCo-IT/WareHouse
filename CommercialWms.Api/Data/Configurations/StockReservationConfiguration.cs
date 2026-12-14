@@ -31,6 +31,10 @@ public sealed class StockReservationConfiguration : IEntityTypeConfiguration<Sto
             .HasColumnName("SalesOrderDetailId")
             .HasColumnType("bigint")
             .IsRequired(false);
+        builder.Property(x => x.StockTransferDetailId)
+            .HasColumnName("StockTransferDetailId")
+            .HasColumnType("bigint")
+            .IsRequired(false);
         builder.Property(x => x.ReservedQuantity)
             .HasColumnName("ReservedQuantity")
             .HasColumnType("decimal(18,3)")
@@ -60,5 +64,16 @@ public sealed class StockReservationConfiguration : IEntityTypeConfiguration<Sto
             .HasForeignKey(x => x.LotId)
             .HasConstraintName("FK_StockReservations_Lots")
             .OnDelete(DeleteBehavior.NoAction);
+
+        builder.HasOne<StockTransferDetail>()
+            .WithMany()
+            .HasForeignKey(x => x.StockTransferDetailId)
+            .HasConstraintName("FK_StockReservations_StockTransferDetails")
+            .OnDelete(DeleteBehavior.NoAction);
+
+        builder.HasIndex(x => x.StockTransferDetailId)
+            .IsUnique()
+            .HasFilter("[StockTransferDetailId] IS NOT NULL")
+            .HasDatabaseName("IX_StockReservations_StockTransferDetailId");
     }
 }

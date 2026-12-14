@@ -150,7 +150,7 @@ function TransferDialog({
   onClose: () => void
   onSaved: () => void
 }) {
-  const [warehouseId, setWarehouseId] = useState('')
+  const [warehouseId, setWarehouseId] = useState(String(stock.warehouseId))
   const [binId, setBinId] = useState('')
   const [quantity, setQuantity] = useState('')
   const [reason, setReason] = useState('')
@@ -176,6 +176,14 @@ function TransferDialog({
     if (!Number.isInteger(parsedWarehouseId) || parsedWarehouseId < 1
       || !Number.isInteger(Number(binId)) || Number(binId) < 1) {
       setError('Chọn kho và vị trí đích hợp lệ.')
+      return
+    }
+    if (parsedWarehouseId !== stock.warehouseId) {
+      setError('Chỉ được chuyển giữa các vị trí trong kho hiện tại. Điều chuyển liên kho phải dùng phiếu StockTransfer.')
+      return
+    }
+    if (Number(binId) === stock.binId) {
+      setError('Vị trí đích phải khác vị trí nguồn.')
       return
     }
 
@@ -222,7 +230,7 @@ function TransferDialog({
               value={warehouseId}
             >
               <option value="">Chọn kho</option>
-              {warehouses.filter((warehouse) => warehouse.isActive).map((warehouse) => (
+              {warehouses.filter((warehouse) => warehouse.isActive && warehouse.warehouseId === stock.warehouseId).map((warehouse) => (
                 <option key={warehouse.warehouseId} value={warehouse.warehouseId}>
                   {warehouse.warehouseCode} — {warehouse.warehouseName}
                 </option>
@@ -240,7 +248,7 @@ function TransferDialog({
               <option value="">
                 {binsQuery.loading ? 'Đang tải vị trí…' : 'Chọn vị trí'}
               </option>
-              {bins.map((bin) => (
+              {bins.filter((bin) => bin.binId !== stock.binId).map((bin) => (
                 <option key={bin.binId} value={bin.binId}>
                   {bin.binCode} — {bin.zoneCode}/{bin.aisleCode}/{bin.rackCode}/{bin.shelfCode}
                 </option>
@@ -479,9 +487,9 @@ export default function InventoryPage() {
       />
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
       <div className="alert alert-info inventory-info">
-        Tồn khả dụng = tồn thực tế − giữ chỗ. Schema có bảng ProductWarehousePolicies với ngưỡng tối thiểu,
-        tối đa và an toàn; API và giao diện quản lý các ngưỡng này chưa được tích hợp nên chưa có cảnh báo theo ngưỡng.
-        Điều chỉnh và chuyển kho được lưu thành lịch sử giao dịch.
+        Tồn khả dụng = tồn thực tế − giữ chỗ. Điều chỉnh thay đổi số dư tại một vị trí;
+        chuyển tồn chỉ chuyển giữa các vị trí trong cùng kho và được ghi thành lịch sử giao dịch.
+        Điều chuyển liên kho phải dùng luồng Yêu cầu kho/StockTransfer.
       </div>
       {productsQuery.error ? <ErrorBanner message={productsQuery.error} onRetry={productsQuery.reload} /> : null}
       {warehousesQuery.error ? <ErrorBanner message={warehousesQuery.error} onRetry={warehousesQuery.reload} /> : null}

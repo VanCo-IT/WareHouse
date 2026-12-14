@@ -588,6 +588,11 @@ namespace CommercialWms.Api.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("DeliveryDetailId"));
 
+                    b.Property<decimal?>("ActualShippedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)")
+                        .HasColumnName("ActualShippedQuantity");
+
                     b.Property<long>("DeliveryId")
                         .HasColumnType("bigint")
                         .HasColumnName("DeliveryId");
@@ -607,7 +612,10 @@ namespace CommercialWms.Api.Data.Migrations
 
                     b.HasKey("DeliveryDetailId");
 
-                    b.ToTable("DeliveryDetails", (string)null);
+                    b.ToTable("DeliveryDetails", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DeliveryDetails_ActualShippedQuantity", "([ActualShippedQuantity] IS NULL OR ([ActualShippedQuantity] >= 0 AND [ActualShippedQuantity] <= [Quantity]))");
+                        });
                 });
 
             modelBuilder.Entity("CommercialWms.Api.Entities.DeliveryQualityInspection", b =>
@@ -2434,7 +2442,16 @@ namespace CommercialWms.Api.Data.Migrations
                         .HasColumnName("Status")
                         .HasDefaultValueSql("('Active')");
 
+                    b.Property<long?>("StockTransferDetailId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("StockTransferDetailId");
+
                     b.HasKey("ReservationId");
+
+                    b.HasIndex("StockTransferDetailId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_StockReservations_StockTransferDetailId")
+                        .HasFilter("[StockTransferDetailId] IS NOT NULL");
 
                     b.ToTable("StockReservations", null, t =>
                         {
@@ -2560,6 +2577,14 @@ namespace CommercialWms.Api.Data.Migrations
                         .HasColumnType("int")
                         .HasColumnName("ProductId");
 
+                    b.Property<decimal?>("QcAcceptedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<decimal?>("QcRejectedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
                     b.Property<decimal>("ReceivedQuantity")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 3)
@@ -2571,6 +2596,10 @@ namespace CommercialWms.Api.Data.Migrations
                         .HasPrecision(18, 3)
                         .HasColumnType("decimal(18,3)")
                         .HasColumnName("RequestedQuantity");
+
+                    b.Property<decimal?>("ShippedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
 
                     b.Property<int>("SourceBinId")
                         .HasColumnType("int")
@@ -2604,7 +2633,13 @@ namespace CommercialWms.Api.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_StockTransferDetails_Lineage", "(([LineageKind]='Legacy' AND [WmsRequestId] IS NULL AND [WmsRequestIdKey]=0 AND [WmsRequestLineId] IS NULL AND [UnitId] IS NULL) OR ([LineageKind]='Request' AND [WmsRequestId] IS NOT NULL AND [WmsRequestIdKey]=[WmsRequestId] AND [WmsRequestLineId] IS NOT NULL AND [UnitId] IS NOT NULL))");
 
+                            t.HasCheckConstraint("CK_StockTransferDetails_QcWithinReceived", "(([QcAcceptedQuantity] IS NULL AND [QcRejectedQuantity] IS NULL) OR ([QcAcceptedQuantity] IS NOT NULL AND [QcRejectedQuantity] IS NOT NULL AND [QcAcceptedQuantity] >= 0 AND [QcRejectedQuantity] >= 0 AND [QcAcceptedQuantity] + [QcRejectedQuantity] <= [ReceivedQuantity]))");
+
                             t.HasCheckConstraint("CK_StockTransferDetails_Received", "(([ReceivedQuantity]<=[RequestedQuantity]))");
+
+                            t.HasCheckConstraint("CK_StockTransferDetails_ReceivedWithinShipped", "([ShippedQuantity] IS NULL OR [ReceivedQuantity] <= [ShippedQuantity])");
+
+                            t.HasCheckConstraint("CK_StockTransferDetails_Shipped", "([ShippedQuantity] IS NULL OR ([ShippedQuantity] >= 0 AND [ShippedQuantity] <= [RequestedQuantity]))");
                         });
                 });
 
@@ -3368,7 +3403,7 @@ namespace CommercialWms.Api.Data.Migrations
 
                             t.HasCheckConstraint("CK_WmsRequests_RequestType", "([RequestType] IN ('Inbound','Outbound','Transfer','StockCount','Disposal','Discrepancy'))");
 
-                            t.HasCheckConstraint("CK_WmsRequests_Status", "([Status] IN ('Draft','Pending','Approved','Rejected','InProgress','Completed','Cancelled'))");
+                            t.HasCheckConstraint("CK_WmsRequests_Status", "([Status] IN ('Draft','Pending','Approved','Rejected','InProgress','PartiallyFulfilled','Shipped','PartiallyReceived','Completed','Cancelled'))");
                         });
                 });
 
@@ -3400,6 +3435,14 @@ namespace CommercialWms.Api.Data.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(20)");
 
+                    b.Property<Guid?>("OperationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("OperationPayloadHash")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
                     b.Property<long>("RequestId")
                         .HasColumnType("bigint");
 
@@ -3421,11 +3464,18 @@ namespace CommercialWms.Api.Data.Migrations
 
                     b.HasIndex("RequestId", "CreatedAt");
 
+                    b.HasIndex("RequestId", "OperationId")
+                        .IsUnique()
+                        .HasFilter("[OperationId] IS NOT NULL");
+
                     b.HasIndex("RequestId", "SourceAssignmentVersion")
                         .IsUnique()
                         .HasFilter("[ActionName] IN ('SourceAccepted','SourceRejected') AND [SourceAssignmentVersion] IS NOT NULL");
 
-                    b.ToTable("WmsRequestHistory", (string)null);
+                    b.ToTable("WmsRequestHistory", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_WmsRequestHistory_OperationPair", "(([OperationId] IS NULL AND [OperationPayloadHash] IS NULL) OR ([OperationId] IS NOT NULL AND [OperationPayloadHash] IS NOT NULL))");
+                        });
                 });
 
             modelBuilder.Entity("CommercialWms.Api.Entities.WmsRequestLine", b =>
@@ -3435,6 +3485,10 @@ namespace CommercialWms.Api.Data.Migrations
                         .HasColumnType("bigint");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RequestLineId"));
+
+                    b.Property<decimal?>("ApprovedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
 
                     b.Property<string>("LineageKind")
                         .IsRequired()
@@ -3478,6 +3532,8 @@ namespace CommercialWms.Api.Data.Migrations
 
                     b.ToTable("WmsRequestLines", null, t =>
                         {
+                            t.HasCheckConstraint("CK_WmsRequestLines_ApprovedQuantity", "([ApprovedQuantity] IS NULL OR ([ApprovedQuantity] > 0 AND [ApprovedQuantity] <= [Quantity]))");
+
                             t.HasCheckConstraint("CK_WmsRequestLines_OriginalLinePair", "(([LineageKind]='Legacy' AND [OriginalRequestId] IS NULL AND [OriginalRequestLineId] IS NULL) OR ([LineageKind]='Root' AND [OriginalRequestId] IS NULL AND [OriginalRequestLineId] IS NULL AND [OriginalRequestIdKey]=0) OR ([LineageKind]='Request' AND [OriginalRequestId] IS NOT NULL AND [OriginalRequestLineId] IS NOT NULL AND [OriginalRequestIdKey]=[OriginalRequestId]))");
 
                             t.HasCheckConstraint("CK_WmsRequestLines_Quantity", "([Quantity] > 0)");
@@ -4429,6 +4485,12 @@ namespace CommercialWms.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_StockReservations_Lots");
+
+                    b.HasOne("CommercialWms.Api.Entities.StockTransferDetail", null)
+                        .WithMany()
+                        .HasForeignKey("StockTransferDetailId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_StockReservations_StockTransferDetails");
                 });
 
             modelBuilder.Entity("CommercialWms.Api.Entities.StockTransfer", b =>

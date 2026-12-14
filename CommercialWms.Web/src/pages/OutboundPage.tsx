@@ -24,6 +24,7 @@ import type {
   OutboundOrderListItemResponse,
   OutboundOrderResponse,
   SaveOutboundDeliveryQualityCheckRequest,
+  ShipOutboundDeliveryLineRequest,
 } from '../types/contracts'
 
 type OutboundTab = 'orders' | 'deliveries'
@@ -621,20 +622,63 @@ function DeliveryDialog({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [qualityOpen, setQualityOpen] = useState(false)
+  const [shipOpen, setShipOpen] = useState(false)
+  const [shipQuantities, setShipQuantities] = useState<Record<number, string>>({})
   const delivery = deliveryQuery.data
 
-  async function runAction(action: () => Promise<OutboundDeliveryResponse>) {
+  async function runAction(action: () => Promise<OutboundDeliveryResponse>): Promise<boolean> {
     setError(null)
     setBusy(true)
     try {
       await action()
       deliveryQuery.reload()
       onChanged()
+      return true
     } catch (reason) {
       setError(getErrorMessage(reason))
+      return false
     } finally {
       setBusy(false)
     }
+  }
+
+  function openShipDialog() {
+    if (!delivery) return
+    const latest = delivery.inspectionHistory[0]
+    setShipQuantities(Object.fromEntries(delivery.lines.map(line => {
+      const checks = latest?.checks.filter(check => check.deliveryDetailId === line.deliveryDetailId) ?? []
+      const passed = checks.length > 0 && checks.every(check => check.result === 'Pass')
+      return [line.deliveryDetailId, String(passed ? line.quantity : 0)]
+    })))
+    setShipOpen(true)
+  }
+
+  async function submitShipment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!delivery) return
+    setError(null)
+    const lines: ShipOutboundDeliveryLineRequest[] = delivery.lines.map(line => ({
+      deliveryDetailId: line.deliveryDetailId,
+      actualShippedQuantity: Number(shipQuantities[line.deliveryDetailId] ?? 0),
+    }))
+    if (lines.some((line, index) =>
+      !Number.isFinite(line.actualShippedQuantity)
+      || line.actualShippedQuantity < 0
+      || line.actualShippedQuantity > delivery.lines[index].quantity
+      || Math.round(line.actualShippedQuantity * 1000) !== line.actualShippedQuantity * 1000)) {
+      setError('Số lượng thực xuất phải từ 0 đến số lượng dự kiến, tối đa 3 chữ số thập phân.')
+      return
+    }
+    if (!lines.some(line => line.actualShippedQuantity > 0)) {
+      setError('Cần có ít nhất một dòng QC đạt với số lượng thực xuất lớn hơn 0.')
+      return
+    }
+
+    const succeeded = await runAction(() => outboundApi.shipDelivery(delivery.deliveryId, {
+      shippedByEmployeeId: null,
+      lines,
+    }))
+    if (succeeded) setShipOpen(false)
   }
 
   return (
@@ -657,13 +701,16 @@ function DeliveryDialog({
           </div>
           <div className="table-scroll">
             <table className="data-table">
-              <thead><tr><th>Sản phẩm</th><th>Lô</th><th>Số lượng</th></tr></thead>
+              <thead><tr><th>Sản phẩm</th><th>Lô</th><th>Dự kiến</th><th>Thực xuất</th></tr></thead>
               <tbody>
                 {delivery.lines.map(line => (
                   <tr key={line.deliveryDetailId}>
                     <td><span className="table-main-cell"><strong>{line.sku}</strong><small>{line.productName}</small></span></td>
                     <td>{line.lotCode}</td>
                     <td>{formatQuantity(line.quantity)} {line.unitCode}</td>
+                    <td>{line.actualShippedQuantity === null
+                      ? '—'
+                      : `${formatQuantity(line.actualShippedQuantity)} ${line.unitCode}`}</td>
                   </tr>
                 ))}
               </tbody>
@@ -691,11 +738,11 @@ function DeliveryDialog({
                 <button className="btn btn-secondary" disabled={busy} onClick={() => setQualityOpen(true)} type="button">Kiểm tra QC</button>
                 <button
                   className="btn btn-primary"
-                  disabled={busy || delivery.inspectionHistory[0]?.result !== 'Passed'}
-                  onClick={() => void runAction(() => outboundApi.shipDelivery(delivery.deliveryId, { shippedByEmployeeId: null }))}
+                  disabled={busy || delivery.inspectionHistory.length === 0}
+                  onClick={openShipDialog}
                   type="button"
                 >
-                  Xác nhận xuất kho
+                  Ghi nhận thực xuất
                 </button>
                 <button className="btn btn-danger-ghost" disabled={busy} onClick={() => void runAction(() => outboundApi.cancelDelivery(delivery.deliveryId))} type="button">Hủy phiếu</button>
               </>
@@ -716,6 +763,55 @@ function DeliveryDialog({
             onChanged()
           }}
         />
+      ) : null}
+      {shipOpen && delivery ? (
+        <Modal
+          description="Nhập số thực xuất theo từng dòng. Dòng QC không đạt phải để 0; lượng chưa xuất vẫn được giữ chỗ cho đơn."
+          onClose={() => setShipOpen(false)}
+          title="Xác nhận số lượng thực xuất"
+          wide
+        >
+          <form className="form-stack" onSubmit={(event) => void submitShipment(event)}>
+            {error ? <ErrorBanner message={error} /> : null}
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead><tr><th>Sản phẩm / lô</th><th>Dự kiến</th><th>QC mới nhất</th><th>Thực xuất</th></tr></thead>
+                <tbody>
+                  {delivery.lines.map(line => {
+                    const checks = delivery.inspectionHistory[0]?.checks
+                      .filter(check => check.deliveryDetailId === line.deliveryDetailId) ?? []
+                    const passed = checks.length > 0 && checks.every(check => check.result === 'Pass')
+                    return (
+                      <tr key={line.deliveryDetailId}>
+                        <td>{line.sku} · {line.lotCode}</td>
+                        <td>{formatQuantity(line.quantity)} {line.unitCode}</td>
+                        <td>{passed ? 'Đạt' : 'Không đạt / chờ xử lý'}</td>
+                        <td>
+                          <input
+                            aria-label={`Số lượng thực xuất ${line.sku} ${line.lotCode}`}
+                            max={line.quantity}
+                            min="0"
+                            onChange={event => setShipQuantities(current => ({
+                              ...current,
+                              [line.deliveryDetailId]: event.target.value,
+                            }))}
+                            step="0.001"
+                            type="number"
+                            value={shipQuantities[line.deliveryDetailId] ?? '0'}
+                          />
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="modal-actions">
+              <button className="btn btn-secondary" disabled={busy} onClick={() => setShipOpen(false)} type="button">Hủy</button>
+              <button className="btn btn-primary" disabled={busy} type="submit">{busy ? 'Đang ghi nhận…' : 'Xác nhận xuất kho'}</button>
+            </div>
+          </form>
+        </Modal>
       ) : null}
     </>
   )

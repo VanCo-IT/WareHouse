@@ -163,6 +163,7 @@ public sealed record OutboundDeliveryLineResponse(
     long LotId,
     string LotCode,
     decimal Quantity,
+    decimal? ActualShippedQuantity,
     string UnitCode);
 
 public sealed record CreateOutboundOrderRequest(
@@ -194,7 +195,13 @@ public sealed record OutboundAllocationRequest(
     int BinId,
     decimal Quantity);
 
-public sealed record ShipOutboundDeliveryRequest(int? ShippedByEmployeeId);
+public sealed record ShipOutboundDeliveryRequest(
+    int? ShippedByEmployeeId,
+    IReadOnlyList<ShipOutboundDeliveryLineRequest>? Lines);
+
+public sealed record ShipOutboundDeliveryLineRequest(
+    long DeliveryDetailId,
+    decimal ActualShippedQuantity);
 
 public sealed record SaveOutboundDeliveryQualityInspectionRequest(
     int? InspectorEmployeeId,

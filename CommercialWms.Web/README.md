@@ -44,8 +44,8 @@ npm run build
 - Chi tiết nhà cung cấp: quản lý Supplier Contacts và Supplier Products theo các endpoint hiện có.
 - Yêu cầu kho: tạo bản nháp, gửi duyệt, xem chi tiết/lịch sử, xử lý duyệt/từ chối và phản hồi điều chuyển theo quyền.
 - Thông báo: xem thông báo riêng của tài khoản, đánh dấu đã đọc hoặc đọc tất cả.
-- Nhập hàng: Purchase Order → Goods Receipt → check-in → QC; mỗi lần kiểm tra được lưu lịch sử riêng, số lượng chờ xử lý được hiển thị và chỉ dòng đã qua QC mới được ghi tăng tồn.
-- Xuất hàng: đơn bán phải được Admin duyệt, giữ hàng khi bắt đầu soạn, QC trước khi xuất; chỉ xác nhận hàng rời kho mới ghi `Issue`. Xác nhận đã giao không ghi giảm tồn lần nữa.
+- Nhập hàng: Purchase Order → Goods Receipt → check-in → QC; mỗi lần kiểm tra được lưu lịch sử riêng, số lượng chờ xử lý được hiển thị, put-away có thể chia một dòng qua nhiều lô/vị trí và chỉ lượng chấp nhận đã qua QC mới được ghi tăng tồn.
+- Xuất hàng: đơn bán phải được Admin duyệt, giữ hàng khi bắt đầu soạn, QC theo từng dòng và ghi nhận số lượng thực xuất riêng với dự kiến; chỉ lượng thực xuất của dòng QC đạt mới ghi `Issue`, phần chưa xuất tiếp tục được giữ chỗ và xác nhận đã giao không ghi giảm tồn lần nữa.
 - Xuất hàng ngoài: tạo phiếu nháp theo lô/vị trí, Admin duyệt, kho giữ hàng khi soạn, lưu lượng dự kiến/QC đạt/thực xuất riêng cho từng dòng và lịch sử QC; chỉ lượng thực xuất được ghi `Issue`, còn lượng chưa xuất sẽ được giải phóng khỏi giữ chỗ.
 - Tồn kho và báo cáo: dùng API hiện tại; quyền thao tác nghiệp vụ được kiểm tra phía backend theo vai trò và kho được phân công.
 - Cài đặt: đang phát triển.

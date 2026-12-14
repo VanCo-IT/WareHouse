@@ -91,9 +91,10 @@ interface ModalProps {
   onClose: () => void
   children: ReactNode
   wide?: boolean
+  className?: string
 }
 
-export function Modal({ title, description, onClose, children, wide = false }: ModalProps) {
+export function Modal({ title, description, onClose, children, wide = false, className }: ModalProps) {
   return (
     <div
       className="modal-backdrop"
@@ -107,7 +108,7 @@ export function Modal({ title, description, onClose, children, wide = false }: M
       <section
         aria-labelledby="modal-title"
         aria-modal="true"
-        className={`modal-panel${wide ? ' modal-wide' : ''}`}
+        className={`modal-panel${wide ? ' modal-wide' : ''}${className ? ` ${className}` : ''}`}
         role="dialog"
       >
         <div className="modal-heading">

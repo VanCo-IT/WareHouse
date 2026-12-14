@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import AppLayout from '../layouts/AppLayout'
 import BrandsPage from '../pages/BrandsPage'
 import CategoriesPage from '../pages/CategoriesPage'
@@ -20,35 +20,6 @@ import AdminManagementPage from '../pages/AdminManagementPage'
 import RequestsPage from '../pages/RequestsPage'
 import ExternalDispatchPage from '../pages/ExternalDispatchPage'
 import type { AuthenticatedUserResponse } from '../pages/LoginPage'
-
-function InDevelopmentPage() {
-  const location = useLocation()
-  const names: Record<string, string> = {
-    '/receiving': 'Nhập hàng',
-    '/inventory': 'Tồn kho',
-    '/outbound': 'Xuất hàng',
-    '/reports': 'Báo cáo',
-    '/settings': 'Cài đặt',
-  }
-  const name = names[location.pathname] ?? 'Trang'
-
-  return (
-    <>
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">Nghiệp vụ kho</div>
-          <h1 className="page-title">{name}</h1>
-          <p className="page-subtitle">Màn hình này chưa có API backend tương ứng.</p>
-        </div>
-      </div>
-      <section className="panel placeholder-card">
-        <span className="placeholder-mark">•••</span>
-        <h2>Đang phát triển</h2>
-        <p>Không có dữ liệu mẫu thay thế. Màn hình sẽ được triển khai sau khi API nghiệp vụ sẵn sàng.</p>
-      </section>
-    </>
-  )
-}
 
 interface AppRouterProps {
   user: AuthenticatedUserResponse
@@ -91,8 +62,7 @@ function AppRouter({ user, onLogout }: AppRouterProps) {
           <Route element={<OutboundPage />} path="/outbound" />
           <Route element={<ExternalDispatchPage user={user} />} path="/external-dispatches" />
           <Route element={<ReportsPage />} path="/reports" />
-          <Route element={<InDevelopmentPage />} path="/settings" />
-          <Route element={<InDevelopmentPage />} path="*" />
+          <Route element={<Navigate replace to="/" />} path="*" />
         </Route>
       </Routes>
     </BrowserRouter>

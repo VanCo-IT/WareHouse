@@ -667,56 +667,101 @@ function ConfirmReceiptDialog({
     receivingRoutes.warehouseBins(receipt.warehouseId),
   )
   const acceptedLines = receipt.lines.filter((line) => line.acceptedQuantity > 0)
-  const [putaway, setPutaway] = useState<Record<number, {
+  type PutawayAllocationDraft = {
     lotCode: string
     manufacturerId: string
     countryId: string
     binId: string
+    quantity: string
     manufactureDate: string
     expiryDate: string
     supplierLotCode: string
-  }>>({})
+  }
+  const [putaway, setPutaway] = useState<Record<number, PutawayAllocationDraft[]>>(() =>
+    Object.fromEntries(acceptedLines.map((line) => [line.goodsReceiptDetailId, [{
+      lotCode: '',
+      manufacturerId: '',
+      countryId: '',
+      binId: '',
+      quantity: String(line.acceptedQuantity),
+      manufactureDate: '',
+      expiryDate: '',
+      supplierLotCode: '',
+    }]])),
+  )
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   function update(
     detailId: number,
-    field: keyof NonNullable<typeof putaway[number]>,
+    index: number,
+    field: keyof PutawayAllocationDraft,
     value: string,
   ) {
     setPutaway((current) => ({
       ...current,
-      [detailId]: {
-        ...(current[detailId] ?? {
+      [detailId]: (current[detailId] ?? []).map((item, itemIndex) =>
+        itemIndex === index ? { ...item, [field]: value } : item),
+    }))
+  }
+
+  function addAllocation(detailId: number) {
+    setPutaway((current) => ({
+      ...current,
+      [detailId]: [
+        ...(current[detailId] ?? []),
+        {
           lotCode: '',
           manufacturerId: '',
           countryId: '',
           binId: '',
+          quantity: '0',
           manufactureDate: '',
           expiryDate: '',
           supplierLotCode: '',
-        }),
-        [field]: value,
-      },
+        },
+      ],
+    }))
+  }
+
+  function removeAllocation(detailId: number, index: number) {
+    setPutaway((current) => ({
+      ...current,
+      [detailId]: (current[detailId] ?? []).filter((_, itemIndex) => itemIndex !== index),
     }))
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError(null)
-    const items: GoodsReceiptPutawayItemRequest[] = acceptedLines.map((line) => ({
-      goodsReceiptDetailId: line.goodsReceiptDetailId,
-      quantity: line.acceptedQuantity,
-      lotCode: putaway[line.goodsReceiptDetailId]?.lotCode.trim() ?? '',
-      manufacturerId: Number(putaway[line.goodsReceiptDetailId]?.manufacturerId),
-      countryId: Number(putaway[line.goodsReceiptDetailId]?.countryId),
-      binId: Number(putaway[line.goodsReceiptDetailId]?.binId),
-      manufactureDate: putaway[line.goodsReceiptDetailId]?.manufactureDate || null,
-      expiryDate: putaway[line.goodsReceiptDetailId]?.expiryDate || null,
-      supplierLotCode: putaway[line.goodsReceiptDetailId]?.supplierLotCode.trim() || null,
-    }))
-    if (items.some((item) => !item.lotCode || item.manufacturerId < 1 || item.countryId < 1 || item.binId < 1)) {
-      setError('Mỗi dòng được chấp nhận cần mã lô, nhà sản xuất, xuất xứ và vị trí lưu trữ.')
+    const items: GoodsReceiptPutawayItemRequest[] = acceptedLines.flatMap((line) =>
+      (putaway[line.goodsReceiptDetailId] ?? []).map((item) => ({
+        goodsReceiptDetailId: line.goodsReceiptDetailId,
+        quantity: Number(item.quantity),
+        lotCode: item.lotCode.trim(),
+        manufacturerId: Number(item.manufacturerId),
+        countryId: Number(item.countryId),
+        binId: Number(item.binId),
+        manufactureDate: item.manufactureDate || null,
+        expiryDate: item.expiryDate || null,
+        supplierLotCode: item.supplierLotCode.trim() || null,
+      })))
+    if (items.some((item) =>
+      !Number.isFinite(item.quantity)
+      || item.quantity <= 0
+      || Math.round(item.quantity * 1000) !== item.quantity * 1000
+      || !item.lotCode
+      || item.manufacturerId < 1
+      || item.countryId < 1
+      || item.binId < 1)) {
+      setError('Mỗi phân bổ cần số lượng hợp lệ, mã lô, nhà sản xuất, xuất xứ và vị trí lưu trữ.')
+      return
+    }
+
+    if (acceptedLines.some((line) =>
+      items.filter((item) => item.goodsReceiptDetailId === line.goodsReceiptDetailId)
+        .reduce((sum, item) => sum + item.quantity, 0) !== line.acceptedQuantity)) {
+      setError('Tổng put-away theo từng dòng phải bằng chính xác số lượng được chấp nhận.')
       return
     }
 
@@ -753,70 +798,94 @@ function ConfirmReceiptDialog({
         ) : null}
         <div className="receiving-putaway-list">
           {acceptedLines.map((line) => {
-            const values = putaway[line.goodsReceiptDetailId]
+            const allocations = putaway[line.goodsReceiptDetailId] ?? []
+            const allocated = allocations.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)
             return (
               <section className="receiving-putaway-card" key={line.goodsReceiptDetailId}>
                 <strong>{line.sku} — {line.productName}</strong>
-                <span>Chấp nhận: {formatQuantity(line.acceptedQuantity)} {line.unitCode}</span>
-                <div className="form-grid">
-                  <label className="form-field">
-                    <span>Mã lô <b>*</b></span>
-                    <input maxLength={60} onChange={(event) => update(line.goodsReceiptDetailId, 'lotCode', event.target.value)} required value={values?.lotCode ?? ''} />
-                  </label>
-                  <label className="form-field">
-                    <span>Vị trí <b>*</b></span>
-                    <select
-                      onChange={(event) => update(line.goodsReceiptDetailId, 'binId', event.target.value)}
-                      required
-                      value={values?.binId ?? ''}
-                    >
-                      <option value="">{binsQuery.loading ? 'Đang tải vị trí…' : 'Chọn vị trí'}</option>
-                      {(binsQuery.data ?? []).map((bin) => (
-                        <option key={bin.binId} value={bin.binId}>
-                          {bin.warehouseCode}/{bin.zoneCode}/{bin.aisleCode}/{bin.rackCode}/{bin.shelfCode}/{bin.binCode}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="form-field">
-                    <span>Nhà sản xuất <b>*</b></span>
-                    <select
-                      onChange={(event) => update(line.goodsReceiptDetailId, 'manufacturerId', event.target.value)}
-                      required
-                      value={values?.manufacturerId ?? ''}
-                    >
-                      <option value="">Chọn nhà sản xuất</option>
-                      {manufacturers.filter((manufacturer) => manufacturer.isActive).map((manufacturer) => (
-                        <option key={manufacturer.manufacturerId} value={manufacturer.manufacturerId}>{manufacturer.manufacturerName}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="form-field">
-                    <span>Quốc gia xuất xứ <b>*</b></span>
-                    <select
-                      onChange={(event) => update(line.goodsReceiptDetailId, 'countryId', event.target.value)}
-                      required
-                      value={values?.countryId ?? ''}
-                    >
-                      <option value="">Chọn quốc gia</option>
-                      {countries.filter((country) => country.isActive).map((country) => (
-                        <option key={country.countryId} value={country.countryId}>{country.countryCode} — {country.countryName}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="form-field">
-                    <span>Mã lô nhà cung cấp</span>
-                    <input maxLength={60} onChange={(event) => update(line.goodsReceiptDetailId, 'supplierLotCode', event.target.value)} value={values?.supplierLotCode ?? ''} />
-                  </label>
-                  <label className="form-field">
-                    <span>Ngày sản xuất</span>
-                    <input onChange={(event) => update(line.goodsReceiptDetailId, 'manufactureDate', event.target.value)} type="date" value={values?.manufactureDate ?? ''} />
-                  </label>
-                  <label className="form-field">
-                    <span>Hạn sử dụng</span>
-                    <input onChange={(event) => update(line.goodsReceiptDetailId, 'expiryDate', event.target.value)} type="date" value={values?.expiryDate ?? ''} />
-                  </label>
-                </div>
+                <span>Chấp nhận: {formatQuantity(line.acceptedQuantity)} {line.unitCode} · Đã phân bổ: {formatQuantity(allocated)} {line.unitCode}</span>
+                {allocations.map((values, index) => (
+                  <div className="receiving-putaway-card" key={`${line.goodsReceiptDetailId}-${index}`}>
+                    <strong>Phân bổ {index + 1}</strong>
+                    <div className="form-grid">
+                      <label className="form-field">
+                        <span>Số lượng ({line.unitCode}) <b>*</b></span>
+                        <input
+                          aria-label={`Số lượng put-away ${line.sku} ${index + 1}`}
+                          min="0.001"
+                          onChange={(event) => update(line.goodsReceiptDetailId, index, 'quantity', event.target.value)}
+                          required
+                          step="0.001"
+                          type="number"
+                          value={values.quantity}
+                        />
+                      </label>
+                      <label className="form-field">
+                        <span>Mã lô <b>*</b></span>
+                        <input maxLength={60} onChange={(event) => update(line.goodsReceiptDetailId, index, 'lotCode', event.target.value)} required value={values.lotCode} />
+                      </label>
+                      <label className="form-field">
+                        <span>Vị trí <b>*</b></span>
+                        <select
+                          onChange={(event) => update(line.goodsReceiptDetailId, index, 'binId', event.target.value)}
+                          required
+                          value={values.binId}
+                        >
+                          <option value="">{binsQuery.loading ? 'Đang tải vị trí…' : 'Chọn vị trí'}</option>
+                          {(binsQuery.data ?? []).map((bin) => (
+                            <option key={bin.binId} value={bin.binId}>
+                              {bin.warehouseCode}/{bin.zoneCode}/{bin.aisleCode}/{bin.rackCode}/{bin.shelfCode}/{bin.binCode}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="form-field">
+                        <span>Nhà sản xuất <b>*</b></span>
+                        <select
+                          onChange={(event) => update(line.goodsReceiptDetailId, index, 'manufacturerId', event.target.value)}
+                          required
+                          value={values.manufacturerId}
+                        >
+                          <option value="">Chọn nhà sản xuất</option>
+                          {manufacturers.filter((manufacturer) => manufacturer.isActive).map((manufacturer) => (
+                            <option key={manufacturer.manufacturerId} value={manufacturer.manufacturerId}>{manufacturer.manufacturerName}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="form-field">
+                        <span>Quốc gia xuất xứ <b>*</b></span>
+                        <select
+                          onChange={(event) => update(line.goodsReceiptDetailId, index, 'countryId', event.target.value)}
+                          required
+                          value={values.countryId}
+                        >
+                          <option value="">Chọn quốc gia</option>
+                          {countries.filter((country) => country.isActive).map((country) => (
+                            <option key={country.countryId} value={country.countryId}>{country.countryCode} — {country.countryName}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="form-field">
+                        <span>Mã lô nhà cung cấp</span>
+                        <input maxLength={60} onChange={(event) => update(line.goodsReceiptDetailId, index, 'supplierLotCode', event.target.value)} value={values.supplierLotCode} />
+                      </label>
+                      <label className="form-field">
+                        <span>Ngày sản xuất</span>
+                        <input onChange={(event) => update(line.goodsReceiptDetailId, index, 'manufactureDate', event.target.value)} type="date" value={values.manufactureDate} />
+                      </label>
+                      <label className="form-field">
+                        <span>Hạn sử dụng</span>
+                        <input onChange={(event) => update(line.goodsReceiptDetailId, index, 'expiryDate', event.target.value)} type="date" value={values.expiryDate} />
+                      </label>
+                      {allocations.length > 1 ? (
+                        <button className="btn btn-danger-ghost" onClick={() => removeAllocation(line.goodsReceiptDetailId, index)} type="button">Xóa phân bổ</button>
+                      ) : null}
+                    </div>
+                  </div>
+                ))}
+                <button className="btn btn-secondary btn-small" onClick={() => addAllocation(line.goodsReceiptDetailId)} type="button">
+                  + Thêm lô / vị trí
+                </button>
               </section>
             )
           })}
@@ -1176,7 +1245,7 @@ function ReceivingPage() {
         title="Nhập hàng"
       />
       <div className="alert alert-info receiving-info">
-        Tồn kho chỉ thay đổi sau khi hoàn tất kiểm nhận, kiểm tra chất lượng và xác nhận put-away. Ứng dụng hiện chưa có đăng nhập/phân quyền; thao tác gửi duyệt và duyệt chưa được giới hạn theo vai trò.
+        Tồn kho chỉ thay đổi sau khi hoàn tất kiểm nhận, kiểm tra chất lượng và xác nhận put-away.
       </div>
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
@@ -1372,6 +1441,7 @@ function ReceivingPage() {
             countries={countriesQuery.data ?? []}
             manufacturers={manufacturersQuery.data ?? []}
             onChanged={() => {
+              setNotice(null)
               orderQuery.reload()
               receiptsQuery.reload()
               ordersQuery.reload()

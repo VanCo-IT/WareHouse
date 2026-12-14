@@ -12,6 +12,9 @@ public sealed class WmsRequestLineConfiguration : IEntityTypeConfiguration<WmsRe
         {
             table.HasCheckConstraint("CK_WmsRequestLines_Quantity", "([Quantity] > 0)");
             table.HasCheckConstraint(
+                "CK_WmsRequestLines_ApprovedQuantity",
+                "([ApprovedQuantity] IS NULL OR ([ApprovedQuantity] > 0 AND [ApprovedQuantity] <= [Quantity]))");
+            table.HasCheckConstraint(
                 "CK_WmsRequestLines_OriginalLinePair",
                 "(([LineageKind]='Legacy' AND [OriginalRequestId] IS NULL AND [OriginalRequestLineId] IS NULL) OR ([LineageKind]='Root' AND [OriginalRequestId] IS NULL AND [OriginalRequestLineId] IS NULL AND [OriginalRequestIdKey]=0) OR ([LineageKind]='Request' AND [OriginalRequestId] IS NOT NULL AND [OriginalRequestLineId] IS NOT NULL AND [OriginalRequestIdKey]=[OriginalRequestId]))");
         });
@@ -30,6 +33,7 @@ public sealed class WmsRequestLineConfiguration : IEntityTypeConfiguration<WmsRe
         builder.Property(item => item.ProductId).HasColumnType("int").IsRequired();
         builder.Property(item => item.UnitId).HasColumnType("int").IsRequired();
         builder.Property(item => item.Quantity).HasColumnType("decimal(18,3)").HasPrecision(18, 3).IsRequired();
+        builder.Property(item => item.ApprovedQuantity).HasColumnType("decimal(18,3)").HasPrecision(18, 3);
         builder.Property(item => item.Notes).HasColumnType("nvarchar(250)").HasMaxLength(250);
 
         builder.HasOne(item => item.Request).WithMany().HasForeignKey(item => item.RequestId).OnDelete(DeleteBehavior.Cascade);

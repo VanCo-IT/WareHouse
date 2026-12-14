@@ -66,7 +66,8 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
 
     public async Task<PurchaseOrderResponse> CreatePurchaseOrderAsync(
         CreatePurchaseOrderRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null)
     {
         ValidatePurchaseOrderRequest(request);
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
@@ -161,6 +162,14 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
                 });
             }
 
+            dbContext.AuditLogs.Add(CreateAuditLog(
+                request.CreatedByEmployeeId,
+                "PurchaseOrderCreated",
+                "PurchaseOrder",
+                order.PurchaseOrderId,
+                null,
+                new { order.PONumber, order.SupplierId, order.Status, LineCount = request.Lines.Count },
+                auditActor: auditActor));
             await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
@@ -176,15 +185,26 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         return await GetPurchaseOrderAsync(order.PurchaseOrderId, cancellationToken);
     }
 
-    public Task<PurchaseOrderResponse> SubmitPurchaseOrderAsync(long id, CancellationToken cancellationToken)
+    public Task<PurchaseOrderResponse> SubmitPurchaseOrderAsync(
+        long id,
+        int? submittedByEmployeeId,
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null)
     {
-        return ChangePurchaseOrderStatusAsync(id, Draft, Submitted, cancellationToken);
+        return ChangePurchaseOrderStatusAsync(
+            id,
+            Draft,
+            Submitted,
+            submittedByEmployeeId,
+            cancellationToken,
+            auditActor);
     }
 
     public async Task<PurchaseOrderResponse> ApprovePurchaseOrderAsync(
         long id,
         int? approvedByEmployeeId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
             IsolationLevel.Serializable,
@@ -224,7 +244,8 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             "PurchaseOrder",
             id,
             new { Status = Submitted },
-            new { Status = Approved }));
+            new { Status = Approved },
+            auditActor: auditActor));
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -238,8 +259,15 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         return await GetPurchaseOrderAsync(id, cancellationToken);
     }
 
-    public async Task<PurchaseOrderResponse> CancelPurchaseOrderAsync(long id, CancellationToken cancellationToken)
+    public async Task<PurchaseOrderResponse> CancelPurchaseOrderAsync(
+        long id,
+        int? cancelledByEmployeeId,
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null)
     {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
         var order = await dbContext.PurchaseOrders
             .SingleOrDefaultAsync(item => item.PurchaseOrderId == id, cancellationToken)
             ?? throw NotFound("The purchase order was not found.");
@@ -253,8 +281,18 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             throw Conflict("A purchase order with a goods receipt cannot be cancelled.");
         }
 
+        var oldStatus = order.Status;
         order.Status = Cancelled;
+        dbContext.AuditLogs.Add(CreateAuditLog(
+            cancelledByEmployeeId,
+            "PurchaseOrderCancelled",
+            "PurchaseOrder",
+            id,
+            new { Status = oldStatus },
+            new { Status = Cancelled },
+            auditActor: auditActor));
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return await GetPurchaseOrderAsync(id, cancellationToken);
     }
 
@@ -450,7 +488,8 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
 
     public async Task<GoodsReceiptResponse> CreateGoodsReceiptAsync(
         CreateGoodsReceiptRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
             IsolationLevel.Serializable,
@@ -521,6 +560,22 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+        dbContext.AuditLogs.Add(CreateAuditLog(
+            request.ReceivedByEmployeeId,
+            "GoodsReceiptCreated",
+            "GoodsReceipt",
+            receipt.GoodsReceiptId,
+            null,
+            new
+            {
+                receipt.ReceiptNumber,
+                receipt.PurchaseOrderId,
+                receipt.WarehouseId,
+                receipt.Status,
+                LineCount = orderLines.Count
+            },
+            auditActor: auditActor));
+        await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return await BuildGoodsReceiptResponseAsync(receipt.GoodsReceiptId, cancellationToken);
     }
@@ -529,7 +584,8 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         long id,
         GoodsReceiptCheckInRequest request,
         int? checkedInByEmployeeId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null)
     {
         var receipt = await dbContext.GoodsReceipts
             .SingleOrDefaultAsync(item => item.GoodsReceiptId == id, cancellationToken)
@@ -591,15 +647,24 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             "GoodsReceiptCheckedIn",
             "GoodsReceipt",
             id,
-            oldQuantities,
-            lines.Select(line => new
+            new
             {
-                line.GoodsReceiptDetailId,
-                line.ReceivedQuantity,
-                line.AcceptedQuantity,
-                line.RejectedQuantity
-            }).ToArray(),
-            checkedInAt));
+                WarehouseId = receipt.WarehouseId,
+                Lines = oldQuantities
+            },
+            new
+            {
+                WarehouseId = receipt.WarehouseId,
+                Lines = lines.Select(line => new
+                {
+                    line.GoodsReceiptDetailId,
+                    line.ReceivedQuantity,
+                    line.AcceptedQuantity,
+                    line.RejectedQuantity
+                }).ToArray()
+            },
+            checkedInAt,
+            auditActor));
         await dbContext.SaveChangesAsync(cancellationToken);
         return await BuildGoodsReceiptResponseAsync(id, cancellationToken);
     }
@@ -607,7 +672,8 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
     public async Task<GoodsReceiptResponse> SaveQualityInspectionAsync(
         long id,
         SaveQualityInspectionRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
             IsolationLevel.Serializable,
@@ -712,11 +778,13 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             null,
             new
             {
+                WarehouseId = receipt.WarehouseId,
                 inspection.QualityInspectionId,
                 inspection.InspectionNumber,
                 inspection.Result,
                 inspection.InspectedAt
-            }));
+            },
+            auditActor: auditActor));
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return await BuildGoodsReceiptResponseAsync(id, cancellationToken);
@@ -726,7 +794,8 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         long id,
         ConfirmGoodsReceiptRequest request,
         int? confirmedByEmployeeId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
             IsolationLevel.Serializable,
@@ -836,7 +905,14 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
                 "GoodsReceipt",
                 id,
                 new { Status = Checking },
-                new { Status = Rejected, AcceptedQuantity = acceptedTotal, RejectedQuantity = rejectedTotal }));
+                new
+                {
+                    WarehouseId = receipt.WarehouseId,
+                    Status = Rejected,
+                    AcceptedQuantity = acceptedTotal,
+                    RejectedQuantity = rejectedTotal
+                },
+                auditActor: auditActor));
             await dbContext.SaveChangesAsync(cancellationToken);
             await UpdatePurchaseOrderReceivingStatusAsync(order, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -1048,7 +1124,7 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
                 ReferenceType = "GoodsReceiptDetail",
                 ReferenceId = allocation.Detail.GoodsReceiptDetailId,
                 OccurredAt = now,
-                CreatedByEmployeeId = receipt.ReceivedByEmployeeId,
+                CreatedByEmployeeId = confirmedByEmployeeId,
                 Note = $"Goods receipt {receipt.ReceiptNumber}"
             });
         }
@@ -1064,11 +1140,13 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             new { Status = Checking },
             new
             {
+                WarehouseId = receipt.WarehouseId,
                 Status = receipt.Status,
                 AcceptedQuantity = acceptedTotal,
                 RejectedQuantity = rejectedTotal,
                 InventoryTransactionCount = allocations.Length
-            }));
+            },
+            auditActor: auditActor));
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -1088,8 +1166,15 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         return await BuildGoodsReceiptResponseAsync(id, cancellationToken);
     }
 
-    public async Task<GoodsReceiptResponse> CancelGoodsReceiptAsync(long id, CancellationToken cancellationToken)
+    public async Task<GoodsReceiptResponse> CancelGoodsReceiptAsync(
+        long id,
+        int? cancelledByEmployeeId,
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null)
     {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
         var receipt = await dbContext.GoodsReceipts
             .SingleOrDefaultAsync(item => item.GoodsReceiptId == id, cancellationToken)
             ?? throw NotFound("The goods receipt was not found.");
@@ -1111,8 +1196,18 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             throw Conflict("A receipt with posted stock transactions cannot be cancelled.");
         }
 
+        var oldStatus = receipt.Status;
         receipt.Status = Cancelled;
+        dbContext.AuditLogs.Add(CreateAuditLog(
+            cancelledByEmployeeId,
+            "GoodsReceiptCancelled",
+            "GoodsReceipt",
+            id,
+            new { Status = oldStatus },
+            new { WarehouseId = receipt.WarehouseId, Status = Cancelled },
+            auditActor: auditActor));
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return await BuildGoodsReceiptResponseAsync(id, cancellationToken);
     }
 
@@ -1120,7 +1215,9 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         long id,
         string expectedStatus,
         string nextStatus,
-        CancellationToken cancellationToken)
+        int? changedByEmployeeId,
+        CancellationToken cancellationToken,
+        AuditActor? auditActor)
     {
         var order = await dbContext.PurchaseOrders
             .SingleOrDefaultAsync(item => item.PurchaseOrderId == id, cancellationToken)
@@ -1131,6 +1228,14 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         }
 
         order.Status = nextStatus;
+        dbContext.AuditLogs.Add(CreateAuditLog(
+            changedByEmployeeId,
+            $"PurchaseOrder{nextStatus}",
+            "PurchaseOrder",
+            id,
+            new { Status = expectedStatus },
+            new { Status = nextStatus },
+            auditActor: auditActor));
         await dbContext.SaveChangesAsync(cancellationToken);
         return await GetPurchaseOrderAsync(id, cancellationToken);
     }
@@ -1529,16 +1634,17 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         long entityId,
         object? oldValues,
         object? newValues,
-        DateTime? createdAt = null)
+        DateTime? createdAt = null,
+        AuditActor? auditActor = null)
     {
         return new AuditLog
         {
-            EmployeeId = employeeId,
+            EmployeeId = auditActor is null ? employeeId : auditActor.EmployeeId,
             ActionName = actionName,
             EntityName = entityName,
             EntityId = entityId.ToString(CultureInfo.InvariantCulture),
-            OldValues = oldValues is null ? null : JsonSerializer.Serialize(oldValues),
-            NewValues = newValues is null ? null : JsonSerializer.Serialize(newValues),
+            OldValues = AuditActor.SerializeAuditValues(auditActor, oldValues),
+            NewValues = AuditActor.SerializeAuditValues(auditActor, newValues),
             CreatedAt = createdAt ?? DateTime.UtcNow
         };
     }

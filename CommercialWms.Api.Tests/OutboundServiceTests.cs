@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Security.Claims;
+using System.Text.Json;
 using CommercialWms.Api.Contracts.Outbound;
 using CommercialWms.Api.Data;
 using CommercialWms.Api.Entities;
@@ -15,8 +17,19 @@ public sealed class OutboundServiceTests
     public async Task OrderAllocationAndShipment_ReserveThenIssueStockOnce()
     {
         await using var context = await CreateSeededContextAsync();
+        context.Employees.Add(new Employee
+        {
+            EmployeeId = 7,
+            EmployeeCode = "EMP-OUTBOUND-7",
+            FullName = "Outbound Operator"
+        });
+        await context.SaveChangesAsync();
         var service = new OutboundService(context);
         var order = await CreateApprovedOrderAsync(service, quantity: 3);
+        var actor = AuditActor.FromClaimsPrincipal(CreatePrincipal(
+            (ClaimTypes.NameIdentifier, "42"),
+            (ClaimTypes.Name, "outbound-operator"),
+            ("employee_id", "7")));
 
         var reservedOrder = await service.ConfirmOrderAsync(
             order.SalesOrderId,
@@ -28,7 +41,9 @@ public sealed class OutboundServiceTests
                     LotId: 1,
                     BinId: 1,
                     Quantity: 3)]),
-            CancellationToken.None);
+            CancellationToken.None,
+            actor.EmployeeId,
+            actor);
 
         Assert.Equal("Confirmed", reservedOrder.Status);
         Assert.Equal(8m, (await context.InventoryBalances.SingleAsync()).QuantityOnHand);
@@ -37,12 +52,19 @@ public sealed class OutboundServiceTests
         var delivery = Assert.Single(await context.Deliveries.ToListAsync());
         Assert.Equal("Draft", delivery.Status);
 
-        await service.PrepareDeliveryAsync(delivery.DeliveryId, CancellationToken.None);
-        await SavePassingQualityInspectionAsync(service, context, delivery.DeliveryId);
+        await service.PrepareDeliveryAsync(delivery.DeliveryId, CancellationToken.None, actor.EmployeeId, actor);
+        await SavePassingQualityInspectionAsync(
+            service,
+            context,
+            delivery.DeliveryId,
+            actor.EmployeeId,
+            actor);
+        var shipRequest = await CreateShipRequestAsync(context, delivery.DeliveryId);
         var shipped = await service.ShipDeliveryAsync(
             delivery.DeliveryId,
-            new ShipOutboundDeliveryRequest(null),
-            CancellationToken.None);
+            shipRequest with { ShippedByEmployeeId = actor.EmployeeId },
+            CancellationToken.None,
+            actor);
 
         var balance = await context.InventoryBalances.SingleAsync();
         var reservation = await context.StockReservations.SingleAsync();
@@ -57,10 +79,31 @@ public sealed class OutboundServiceTests
         Assert.Equal(-6m, transaction.QuantityChange);
         Assert.Equal("Delivery", transaction.ReferenceType);
         Assert.Equal(delivery.DeliveryId, transaction.ReferenceId);
-        var delivered = await service.MarkDeliveredAsync(delivery.DeliveryId, CancellationToken.None);
+        Assert.Equal(actor.EmployeeId, transaction.CreatedByEmployeeId);
+        Assert.Equal(3m, shipped.Lines.Single().ActualShippedQuantity);
+        var delivered = await service.MarkDeliveredAsync(
+            delivery.DeliveryId,
+            CancellationToken.None,
+            actor.EmployeeId,
+            actor);
         Assert.Equal("Delivered", delivered.Status);
         Assert.Single(await context.InventoryTransactions.ToListAsync());
         Assert.Equal(2m, (await context.InventoryBalances.SingleAsync()).QuantityOnHand);
+
+        foreach (var action in new[]
+                 {
+                     "SalesOrderStockReserved",
+                     "DeliveryPickingStarted",
+                     "DeliveryQualityInspected",
+                     "DeliveryShipped",
+                     "DeliveryMarkedDelivered"
+                 })
+        {
+            var audit = await context.AuditLogs.SingleAsync(item => item.ActionName == action);
+            Assert.Equal(actor.EmployeeId, audit.EmployeeId);
+            Assert.Equal(actor.UserId, GetAuditActorValue(audit.NewValues, "UserId"));
+            Assert.Equal(1, GetAuditValue<int>(audit.NewValues, "WarehouseId"));
+        }
     }
 
     [Fact]
@@ -110,8 +153,19 @@ public sealed class OutboundServiceTests
     public async Task CancellingUnshippedDelivery_ReleasesReservationWithoutChangingOnHand()
     {
         await using var context = await CreateSeededContextAsync();
+        context.Employees.Add(new Employee
+        {
+            EmployeeId = 7,
+            EmployeeCode = "EMP-OUTBOUND-CANCEL",
+            FullName = "Outbound Manager"
+        });
+        await context.SaveChangesAsync();
         var service = new OutboundService(context);
         var order = await CreateApprovedOrderAsync(service, quantity: 3);
+        var actor = AuditActor.FromClaimsPrincipal(CreatePrincipal(
+            (ClaimTypes.NameIdentifier, "17"),
+            (ClaimTypes.Name, "warehouse-manager"),
+            ("employee_id", "7")));
         var confirmed = await service.ConfirmOrderAsync(
             order.SalesOrderId,
             new ConfirmOutboundOrderRequest(
@@ -121,7 +175,11 @@ public sealed class OutboundServiceTests
             CancellationToken.None);
         var deliveryId = Assert.Single(confirmed.Deliveries).DeliveryId;
 
-        var cancelled = await service.CancelDeliveryAsync(deliveryId, CancellationToken.None);
+        var cancelled = await service.CancelDeliveryAsync(
+            deliveryId,
+            CancellationToken.None,
+            actor.EmployeeId,
+            actor);
 
         var balance = await context.InventoryBalances.SingleAsync();
         var reservation = await context.StockReservations.SingleAsync();
@@ -132,6 +190,10 @@ public sealed class OutboundServiceTests
         Assert.Equal(0m, reservation.ReservedQuantity);
         Assert.Equal("Released", reservation.Status);
         Assert.Empty(await context.InventoryTransactions.ToListAsync());
+        var audit = await context.AuditLogs.SingleAsync(item => item.ActionName == "DeliveryCancelled");
+        Assert.Equal(actor.EmployeeId, audit.EmployeeId);
+        Assert.Equal(actor.UserId, GetAuditActorValue(audit.NewValues, "UserId"));
+        Assert.Equal(1, GetAuditValue<int>(audit.NewValues, "WarehouseId"));
     }
 
     [Fact]
@@ -150,11 +212,14 @@ public sealed class OutboundServiceTests
         var deliveryId = Assert.Single(confirmed.Deliveries).DeliveryId;
         await service.PrepareDeliveryAsync(deliveryId, CancellationToken.None);
         await SavePassingQualityInspectionAsync(service, context, deliveryId);
-        await service.ShipDeliveryAsync(deliveryId, new ShipOutboundDeliveryRequest(null), CancellationToken.None);
+        await service.ShipDeliveryAsync(
+            deliveryId,
+            await CreateShipRequestAsync(context, deliveryId),
+            CancellationToken.None);
 
         var exception = await Record.ExceptionAsync(() => service.ShipDeliveryAsync(
             deliveryId,
-            new ShipOutboundDeliveryRequest(null),
+            new ShipOutboundDeliveryRequest(null, [new ShipOutboundDeliveryLineRequest(1, 2)]),
             CancellationToken.None));
 
         AssertOutboundError(exception, 409);
@@ -220,6 +285,9 @@ public sealed class OutboundServiceTests
         Assert.Equal(8m, (await context.InventoryBalances.SingleAsync()).QuantityOnHand);
         Assert.Equal(0m, (await context.InventoryBalances.SingleAsync()).QuantityReserved);
         Assert.Empty(await context.InventoryTransactions.ToListAsync());
+        var actions = await context.AuditLogs.Select(item => item.ActionName).ToListAsync();
+        Assert.Contains("SalesOrderCreated", actions);
+        Assert.Contains("SalesOrderCancelled", actions);
     }
 
     [Fact]
@@ -227,7 +295,10 @@ public sealed class OutboundServiceTests
     {
         await using var context = await CreateSeededContextAsync();
         var service = new OutboundService(context);
-        var order = await CreateOrderAsync(service, quantity: 2);
+        var unlinkedAdminActor = AuditActor.FromClaimsPrincipal(CreatePrincipal(
+            (ClaimTypes.NameIdentifier, "1"),
+            (ClaimTypes.Name, "admin-without-employee")));
+        var order = await CreateOrderAsync(service, quantity: 2, auditActor: unlinkedAdminActor);
 
         var exception = await Record.ExceptionAsync(() => service.ConfirmOrderAsync(
             order.SalesOrderId,
@@ -240,9 +311,32 @@ public sealed class OutboundServiceTests
         AssertOutboundError(exception, 409);
         Assert.Empty(await context.Deliveries.ToListAsync());
         Assert.Empty(await context.StockReservations.ToListAsync());
-        var approved = await service.ApproveOrderAsync(order.SalesOrderId, null, CancellationToken.None);
+        context.Employees.Add(new Employee
+        {
+            EmployeeId = 7,
+            EmployeeCode = "EMP-OUTBOUND-AUDIT",
+            FullName = "Linked Audit Employee"
+        });
+        await context.SaveChangesAsync();
+        var linkedManagerActor = AuditActor.FromClaimsPrincipal(CreatePrincipal(
+            (ClaimTypes.NameIdentifier, "42"),
+            (ClaimTypes.Name, "linked-manager"),
+            ("employee_id", "7")));
+        var approved = await service.ApproveOrderAsync(
+            order.SalesOrderId,
+            7,
+            CancellationToken.None,
+            linkedManagerActor);
         Assert.Equal("Approved", approved.Status);
-        Assert.Equal("SalesOrderApproved", (await context.AuditLogs.SingleAsync()).ActionName);
+
+        var createdAudit = await context.AuditLogs.SingleAsync(item => item.ActionName == "SalesOrderCreated");
+        Assert.Null(createdAudit.EmployeeId);
+        Assert.Equal("1", GetAuditActorValue(createdAudit.NewValues, "UserId"));
+        Assert.Equal("admin-without-employee", GetAuditActorValue(createdAudit.NewValues, "UserName"));
+        var approvedAudit = await context.AuditLogs.SingleAsync(item => item.ActionName == "SalesOrderApproved");
+        Assert.Equal(7, approvedAudit.EmployeeId);
+        Assert.Equal("42", GetAuditActorValue(approvedAudit.NewValues, "UserId"));
+        Assert.Equal("linked-manager", GetAuditActorValue(approvedAudit.NewValues, "UserName"));
     }
 
     [Fact]
@@ -273,15 +367,199 @@ public sealed class OutboundServiceTests
                     "Damaged")]),
             CancellationToken.None);
 
+        var shipRequest = await CreateShipRequestAsync(context, deliveryId);
         var exception = await Record.ExceptionAsync(() => service.ShipDeliveryAsync(
             deliveryId,
-            new ShipOutboundDeliveryRequest(null),
+            shipRequest,
             CancellationToken.None));
 
         AssertOutboundError(exception, 409);
         Assert.Empty(await context.InventoryTransactions.ToListAsync());
         Assert.Equal(8m, (await context.InventoryBalances.SingleAsync()).QuantityOnHand);
         Assert.Equal(4m, (await context.InventoryBalances.SingleAsync()).QuantityReserved);
+    }
+
+    [Fact]
+    public async Task PartialShipment_IssuesActualQuantityAndKeepsRemainingOrderReservation()
+    {
+        await using var context = await CreateSeededContextAsync();
+        var service = new OutboundService(context);
+        var order = await CreateApprovedOrderAsync(service, quantity: 3);
+        var confirmed = await service.ConfirmOrderAsync(
+            order.SalesOrderId,
+            new ConfirmOutboundOrderRequest(
+                1,
+                null,
+                [new OutboundAllocationRequest(order.Lines[0].SalesOrderDetailId, 1, 1, 3)]),
+            CancellationToken.None);
+        var deliveryId = Assert.Single(confirmed.Deliveries).DeliveryId;
+        await service.PrepareDeliveryAsync(deliveryId, CancellationToken.None);
+        await SavePassingQualityInspectionAsync(service, context, deliveryId);
+        var deliveryDetail = await context.DeliveryDetails.SingleAsync();
+
+        var shipped = await service.ShipDeliveryAsync(
+            deliveryId,
+            new ShipOutboundDeliveryRequest(
+                null,
+                [new ShipOutboundDeliveryLineRequest(deliveryDetail.DeliveryDetailId, 1.5m)]),
+            CancellationToken.None);
+
+        Assert.Equal(1.5m, Assert.Single(shipped.Lines).ActualShippedQuantity);
+        Assert.Equal("PartiallyDelivered", (await context.SalesOrders.SingleAsync()).Status);
+        Assert.Equal(5m, (await context.InventoryBalances.SingleAsync()).QuantityOnHand);
+        Assert.Equal(3m, (await context.InventoryBalances.SingleAsync()).QuantityReserved);
+        Assert.Equal(3m, (await context.StockReservations.SingleAsync()).ReservedQuantity);
+        Assert.Equal("Active", (await context.StockReservations.SingleAsync()).Status);
+        Assert.Equal(-3m, (await context.InventoryTransactions.SingleAsync()).QuantityChange);
+
+        var remainder = await service.ConfirmOrderAsync(
+            order.SalesOrderId,
+            new ConfirmOutboundOrderRequest(
+                1,
+                null,
+                [new OutboundAllocationRequest(order.Lines[0].SalesOrderDetailId, 1, 1, 1.5m)]),
+            CancellationToken.None);
+        var remainderDeliveryId = Assert.Single(
+            remainder.Deliveries,
+            delivery => delivery.Status == "Draft").DeliveryId;
+        await service.PrepareDeliveryAsync(remainderDeliveryId, CancellationToken.None);
+        await SavePassingQualityInspectionAsync(service, context, remainderDeliveryId);
+        await service.ShipDeliveryAsync(
+            remainderDeliveryId,
+            await CreateShipRequestAsync(context, remainderDeliveryId),
+            CancellationToken.None);
+
+        Assert.Equal("Delivered", (await context.SalesOrders.SingleAsync()).Status);
+        Assert.Equal(2m, (await context.InventoryBalances.SingleAsync()).QuantityOnHand);
+        Assert.Equal(0m, (await context.InventoryBalances.SingleAsync()).QuantityReserved);
+        Assert.Equal(2, await context.InventoryTransactions.CountAsync());
+    }
+
+    [Fact]
+    public async Task MixedQualityResults_ShipsPassingLineAndKeepsFailedLineReserved()
+    {
+        await using var context = await CreateSeededContextAsync();
+        var service = new OutboundService(context);
+        var order = await service.CreateOrderAsync(
+            new CreateOutboundOrderRequest(
+                1,
+                1,
+                1,
+                null,
+                null,
+                [
+                    new CreateOutboundOrderLineRequest(1, 1, 1, 12.5m, 0),
+                    new CreateOutboundOrderLineRequest(1, 1, 1, 12.5m, 0)
+                ]),
+            CancellationToken.None);
+        order = await service.ApproveOrderAsync(order.SalesOrderId, null, CancellationToken.None);
+        var confirmed = await service.ConfirmOrderAsync(
+            order.SalesOrderId,
+            new ConfirmOutboundOrderRequest(
+                1,
+                null,
+                order.Lines.Select(line =>
+                    new OutboundAllocationRequest(line.SalesOrderDetailId, 1, 1, 1)).ToArray()),
+            CancellationToken.None);
+        var deliveryId = Assert.Single(confirmed.Deliveries).DeliveryId;
+        await service.PrepareDeliveryAsync(deliveryId, CancellationToken.None);
+        var details = await context.DeliveryDetails.OrderBy(item => item.DeliveryDetailId).ToListAsync();
+        await service.SaveDeliveryQualityInspectionAsync(
+            deliveryId,
+            new SaveOutboundDeliveryQualityInspectionRequest(
+                null,
+                null,
+                [
+                    new SaveOutboundDeliveryQualityCheckRequest(details[0].DeliveryDetailId, "Visual", "Pass", null),
+                    new SaveOutboundDeliveryQualityCheckRequest(details[1].DeliveryDetailId, "Visual", "Fail", "Damaged")
+                ]),
+            CancellationToken.None);
+
+        var shipped = await service.ShipDeliveryAsync(
+            deliveryId,
+            new ShipOutboundDeliveryRequest(
+                null,
+                [
+                    new ShipOutboundDeliveryLineRequest(details[0].DeliveryDetailId, 1),
+                    new ShipOutboundDeliveryLineRequest(details[1].DeliveryDetailId, 0)
+                ]),
+            CancellationToken.None);
+
+        Assert.Equal(new decimal?[] { 1, 0 }, shipped.Lines.OrderBy(item => item.DeliveryDetailId)
+            .Select(item => item.ActualShippedQuantity));
+        Assert.Equal(6m, (await context.InventoryBalances.SingleAsync()).QuantityOnHand);
+        Assert.Equal(2m, (await context.InventoryBalances.SingleAsync()).QuantityReserved);
+        Assert.Single(await context.InventoryTransactions.ToListAsync());
+        Assert.Equal("PartiallyDelivered", (await context.SalesOrders.SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task ActualShipmentAbovePlannedQuantity_IsRejectedWithoutPosting()
+    {
+        await using var context = await CreateSeededContextAsync();
+        var service = new OutboundService(context);
+        var order = await CreateApprovedOrderAsync(service, quantity: 2);
+        var confirmed = await service.ConfirmOrderAsync(
+            order.SalesOrderId,
+            new ConfirmOutboundOrderRequest(
+                1,
+                null,
+                [new OutboundAllocationRequest(order.Lines[0].SalesOrderDetailId, 1, 1, 2)]),
+            CancellationToken.None);
+        var deliveryId = Assert.Single(confirmed.Deliveries).DeliveryId;
+        await service.PrepareDeliveryAsync(deliveryId, CancellationToken.None);
+        await SavePassingQualityInspectionAsync(service, context, deliveryId);
+        var detail = await context.DeliveryDetails.SingleAsync();
+
+        var exception = await Record.ExceptionAsync(() => service.ShipDeliveryAsync(
+            deliveryId,
+            new ShipOutboundDeliveryRequest(
+                null,
+                [new ShipOutboundDeliveryLineRequest(detail.DeliveryDetailId, 2.001m)]),
+            CancellationToken.None));
+
+        AssertOutboundError(exception, 400);
+        Assert.Equal(8m, (await context.InventoryBalances.SingleAsync()).QuantityOnHand);
+        Assert.Equal(4m, (await context.InventoryBalances.SingleAsync()).QuantityReserved);
+        Assert.Empty(await context.InventoryTransactions.ToListAsync());
+    }
+
+    [Fact]
+    public async Task FailedQualityLineCannotBeShippedEvenWhenActualQuantityIsZeroForEveryLine()
+    {
+        await using var context = await CreateSeededContextAsync();
+        var service = new OutboundService(context);
+        var order = await CreateApprovedOrderAsync(service, quantity: 2);
+        var confirmed = await service.ConfirmOrderAsync(
+            order.SalesOrderId,
+            new ConfirmOutboundOrderRequest(
+                1,
+                null,
+                [new OutboundAllocationRequest(order.Lines[0].SalesOrderDetailId, 1, 1, 2)]),
+            CancellationToken.None);
+        var deliveryId = Assert.Single(confirmed.Deliveries).DeliveryId;
+        await service.PrepareDeliveryAsync(deliveryId, CancellationToken.None);
+        var detail = await context.DeliveryDetails.SingleAsync();
+        await service.SaveDeliveryQualityInspectionAsync(
+            deliveryId,
+            new SaveOutboundDeliveryQualityInspectionRequest(
+                null,
+                null,
+                [new SaveOutboundDeliveryQualityCheckRequest(detail.DeliveryDetailId, "Visual", "Fail", "Damaged")]),
+            CancellationToken.None);
+
+        var exception = await Record.ExceptionAsync(() => service.ShipDeliveryAsync(
+            deliveryId,
+            new ShipOutboundDeliveryRequest(
+                null,
+                [new ShipOutboundDeliveryLineRequest(detail.DeliveryDetailId, 0)]),
+            CancellationToken.None));
+
+        AssertOutboundError(exception, 409);
+        Assert.Equal("Picking", (await context.Deliveries.SingleAsync()).Status);
+        Assert.Equal(8m, (await context.InventoryBalances.SingleAsync()).QuantityOnHand);
+        Assert.Equal(4m, (await context.InventoryBalances.SingleAsync()).QuantityReserved);
+        Assert.Empty(await context.InventoryTransactions.ToListAsync());
     }
 
     [Fact]
@@ -330,7 +608,10 @@ public sealed class OutboundServiceTests
         Assert.Equal(new[] { 1, 2 }, customer.Addresses.Select(address => address.AddressId));
     }
 
-    private static async Task<OutboundOrderResponse> CreateOrderAsync(OutboundService service, decimal quantity)
+    private static async Task<OutboundOrderResponse> CreateOrderAsync(
+        OutboundService service,
+        decimal quantity,
+        AuditActor? auditActor = null)
     {
         return await service.CreateOrderAsync(
             new CreateOutboundOrderRequest(
@@ -345,7 +626,33 @@ public sealed class OutboundServiceTests
                     Quantity: quantity,
                     UnitPrice: 12.5m,
                     DiscountAmount: 0)]),
-            CancellationToken.None);
+            CancellationToken.None,
+            auditActor);
+    }
+
+    private static ClaimsPrincipal CreatePrincipal(params (string Type, string Value)[] claims)
+    {
+        return new ClaimsPrincipal(new ClaimsIdentity(
+            claims.Select(claim => new Claim(claim.Type, claim.Value)),
+            "Bearer"));
+    }
+
+    private static string? GetAuditActorValue(string? json, string propertyName)
+    {
+        using var document = JsonDocument.Parse(json!);
+        return document.RootElement
+            .GetProperty("Actor")
+            .GetProperty(propertyName)
+            .GetString();
+    }
+
+    private static T GetAuditValue<T>(string? json, string propertyName)
+    {
+        using var document = JsonDocument.Parse(json!);
+        return document.RootElement
+            .GetProperty("Values")
+            .GetProperty(propertyName)
+            .Deserialize<T>()!;
     }
 
     private static async Task<OutboundOrderResponse> CreateApprovedOrderAsync(
@@ -359,7 +666,9 @@ public sealed class OutboundServiceTests
     private static async Task SavePassingQualityInspectionAsync(
         OutboundService service,
         CommercialWmsDbContext context,
-        long deliveryId)
+        long deliveryId,
+        int? inspectorEmployeeId = null,
+        AuditActor? auditActor = null)
     {
         var details = await context.DeliveryDetails
             .Where(item => item.DeliveryId == deliveryId)
@@ -367,14 +676,26 @@ public sealed class OutboundServiceTests
         await service.SaveDeliveryQualityInspectionAsync(
             deliveryId,
             new SaveOutboundDeliveryQualityInspectionRequest(
-                null,
+                inspectorEmployeeId,
                 null,
                 details.Select(item => new SaveOutboundDeliveryQualityCheckRequest(
                     item.DeliveryDetailId,
                     "Visual inspection",
                     "Pass",
                     null)).ToArray()),
-            CancellationToken.None);
+            CancellationToken.None,
+            auditActor);
+    }
+
+    private static async Task<ShipOutboundDeliveryRequest> CreateShipRequestAsync(
+        CommercialWmsDbContext context,
+        long deliveryId)
+    {
+        var lines = await context.DeliveryDetails
+            .Where(item => item.DeliveryId == deliveryId)
+            .Select(item => new ShipOutboundDeliveryLineRequest(item.DeliveryDetailId, item.Quantity))
+            .ToListAsync();
+        return new ShipOutboundDeliveryRequest(null, lines);
     }
 
     private static void AssertOutboundError(Exception? exception, int expectedStatusCode)

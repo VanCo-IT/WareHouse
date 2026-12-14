@@ -984,6 +984,7 @@ export interface OutboundDeliveryLineResponse {
   lotId: number
   lotCode: string
   quantity: number
+  actualShippedQuantity: number | null
   unitCode: string
 }
 
@@ -1019,6 +1020,12 @@ export interface OutboundAllocationRequest {
 
 export interface ShipOutboundDeliveryRequest {
   shippedByEmployeeId: number | null
+  lines: ShipOutboundDeliveryLineRequest[]
+}
+
+export interface ShipOutboundDeliveryLineRequest {
+  deliveryDetailId: number
+  actualShippedQuantity: number
 }
 
 export interface SaveOutboundDeliveryQualityInspectionRequest {
