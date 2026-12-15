@@ -107,6 +107,52 @@ public sealed class OutboundServiceTests
     }
 
     [Fact]
+    public async Task Shipment_ConvertsPackageQuantityToBaseUnitForReservationAndIssue()
+    {
+        await using var context = await CreateSeededContextAsync();
+        context.Units.Add(new Unit { UnitId = 2, UnitCode = "EA", UnitName = "Each" });
+        var packageUnit = await context.ProductUnits.SingleAsync();
+        packageUnit.ConversionToBase = 10;
+        context.ProductUnits.Add(new ProductUnit
+        {
+            ProductUnitId = 2,
+            ProductId = 1,
+            UnitId = 2,
+            ConversionToBase = 1,
+            IsBaseUnit = true
+        });
+        var balance = await context.InventoryBalances.SingleAsync();
+        balance.QuantityOnHand = 20;
+        await context.SaveChangesAsync();
+
+        var service = new OutboundService(context);
+        var order = await CreateApprovedOrderAsync(service, quantity: 2);
+        var confirmed = await service.ConfirmOrderAsync(
+            order.SalesOrderId,
+            new ConfirmOutboundOrderRequest(
+                1,
+                null,
+                [new OutboundAllocationRequest(order.Lines[0].SalesOrderDetailId, 1, 1, 2)]),
+            CancellationToken.None);
+        Assert.Equal(20m, (await context.InventoryBalances.SingleAsync()).QuantityReserved);
+
+        var deliveryId = Assert.Single(confirmed.Deliveries).DeliveryId;
+        await service.PrepareDeliveryAsync(deliveryId, CancellationToken.None);
+        await SavePassingQualityInspectionAsync(service, context, deliveryId);
+        var result = await service.ShipDeliveryAsync(
+            deliveryId,
+            await CreateShipRequestAsync(context, deliveryId),
+            CancellationToken.None);
+
+        Assert.Equal(2m, result.Lines.Single().ActualShippedQuantity);
+        Assert.Equal(0m, (await context.InventoryBalances.SingleAsync()).QuantityOnHand);
+        Assert.Equal(-20m, (await context.InventoryTransactions.SingleAsync()).QuantityChange);
+        var historyLine = await context.SalesOrderDetails.SingleAsync();
+        Assert.Equal(2m, historyLine.Quantity);
+        Assert.Equal(1, historyLine.UnitId);
+    }
+
+    [Fact]
     public async Task AllocationBeyondAvailableStock_IsRejectedWithoutReservationOrDelivery()
     {
         await using var context = await CreateSeededContextAsync();

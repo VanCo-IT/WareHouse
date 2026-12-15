@@ -140,6 +140,7 @@ export interface ProductCreateRequest {
   productName: string
   categoryId: number
   unitId: number
+  units: ProductUnitInputRequest[]
   brandId: number | null
   barcode: string | null
   description: string | null
@@ -152,11 +153,30 @@ export interface ProductUpdateRequest {
   productName: string
   categoryId: number
   unitId: number
+  units: ProductUnitInputRequest[]
   brandId: number | null
   barcode: string | null
   description: string | null
   isPerishable: boolean
   isActive: boolean
+}
+
+export interface ProductUnitInputRequest {
+  unitId: number
+  conversionToBase: number
+  isBaseUnit: boolean
+}
+
+export interface ProductUnitManagementResponse extends ProductUnitInputRequest {
+  unitCode: string
+  unitName: string
+  isInUse: boolean
+}
+
+export interface ProductUnitsResponse {
+  productId: number
+  canChangeBaseUnit: boolean
+  units: ProductUnitManagementResponse[]
 }
 
 export interface SupplierResponse {

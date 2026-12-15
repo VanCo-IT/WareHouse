@@ -91,6 +91,8 @@ function PurchaseOrderLineEditor({
   const unitsQuery = useApiQuery<ProductUnitOptionResponse[]>(
     productId > 0 ? receivingRoutes.productUnits(productId) : null,
   )
+  const selectedUnit = unitsQuery.data?.find((unit) => unit.unitId === Number(line.unitId))
+  const baseUnit = unitsQuery.data?.find((unit) => unit.isBaseUnit)
 
   return (
     <div className="receiving-order-line">
@@ -120,6 +122,11 @@ function PurchaseOrderLineEditor({
             <option key={unit.unitId} value={unit.unitId}>{unit.unitCode} — {unit.unitName}</option>
           ))}
         </select>
+        {selectedUnit && baseUnit ? (
+          <small className="code-text">
+            1 {selectedUnit.unitName} = {selectedUnit.conversionToBase} {baseUnit.unitName} trong tồn kho.
+          </small>
+        ) : null}
         {unitsQuery.error ? (
           <div className="receiving-lookup-error">
             <small className="field-error">{unitsQuery.error}</small>

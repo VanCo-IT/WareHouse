@@ -8,7 +8,12 @@ public sealed class ProductUnitConfiguration : IEntityTypeConfiguration<ProductU
 {
     public void Configure(EntityTypeBuilder<ProductUnit> builder)
     {
-        builder.ToTable("ProductUnits");
+        builder.ToTable("ProductUnits", tableBuilder =>
+        {
+            tableBuilder.HasCheckConstraint(
+                "CK_ProductUnits_ConversionToBase",
+                "[ConversionToBase] > 0");
+        });
         builder.HasKey(x => x.ProductUnitId);
 
         builder.Property(x => x.ProductUnitId)

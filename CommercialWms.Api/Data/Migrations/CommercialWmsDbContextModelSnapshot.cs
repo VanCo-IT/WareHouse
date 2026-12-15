@@ -1788,7 +1788,10 @@ namespace CommercialWms.Api.Data.Migrations
                     b.HasIndex("ProductId", "UnitId")
                         .IsUnique();
 
-                    b.ToTable("ProductUnits", (string)null);
+                    b.ToTable("ProductUnits", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ProductUnits_ConversionToBase", "[ConversionToBase] > 0");
+                        });
                 });
 
             modelBuilder.Entity("CommercialWms.Api.Entities.ProductWarehousePolicy", b =>

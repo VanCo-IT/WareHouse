@@ -17,6 +17,7 @@ import type {
   ManufacturerUpdateRequest,
   ProductCreateRequest,
   ProductResponse,
+  ProductUnitsResponse,
   ProductUpdateRequest,
   SupplierContactCreateRequest,
   SupplierContactResponse,
@@ -50,6 +51,7 @@ export const apiRoutes = {
   brand: (id: number) => `/api/Brands/${encode(id)}`,
   products: '/api/Products',
   product: (id: number) => `/api/Products/${encode(id)}`,
+  productUnits: (id: number) => `/api/Products/${encode(id)}/units`,
   suppliers: '/api/Suppliers',
   supplier: (id: number) => `/api/Suppliers/${encode(id)}`,
   supplierStatus: (id: number) => `/api/Suppliers/${encode(id)}/status`,
@@ -108,6 +110,8 @@ export const catalogApi = {
   deleteBrand: (id: number) => apiClient.delete(apiRoutes.brand(id)),
 
   getProducts: () => apiClient.get<ProductResponse[]>(apiRoutes.products),
+  getProductUnits: (id: number) =>
+    apiClient.get<ProductUnitsResponse>(apiRoutes.productUnits(id)),
   createProduct: (request: ProductCreateRequest) =>
     apiClient.post<ProductResponse>(apiRoutes.products, request),
   updateProduct: (id: number, request: ProductUpdateRequest) =>

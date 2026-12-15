@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   DataTable,
@@ -22,6 +22,11 @@ import type {
 } from '../types/contracts'
 
 type DialogProduct = ProductResponse | null | undefined
+type ConversionUnitDraft = {
+  unitId: string
+  conversionToBase: string
+  isInUse: boolean
+}
 const EMPTY_PRODUCTS: ProductResponse[] = []
 const EMPTY_CATEGORIES: CategoryResponse[] = []
 const EMPTY_BRANDS: BrandResponse[] = []
@@ -46,6 +51,9 @@ function ProductDialog({
   const [productName, setProductName] = useState(product?.productName ?? '')
   const [categoryId, setCategoryId] = useState(product ? String(product.categoryId) : '')
   const [unitId, setUnitId] = useState(product?.unitId ? String(product.unitId) : '')
+  const [conversionUnits, setConversionUnits] = useState<ConversionUnitDraft[]>([])
+  const [canChangeBaseUnit, setCanChangeBaseUnit] = useState(!product)
+  const [unitsLoading, setUnitsLoading] = useState(Boolean(product))
   const [brandId, setBrandId] = useState(
     product?.brandId === null || product?.brandId === undefined ? '' : String(product.brandId),
   )
@@ -57,6 +65,49 @@ function ProductDialog({
   const [formError, setFormError] = useState<string | null>(null)
   const [validationMessages, setValidationMessages] = useState<string[]>([])
 
+  useEffect(() => {
+    if (!product) {
+      return
+    }
+
+    let active = true
+    void catalogApi.getProductUnits(product.productId)
+      .then((configuration) => {
+        if (!active) return
+        const baseUnits = configuration.units.filter((unit) => unit.isBaseUnit)
+        if (baseUnits.length !== 1) {
+          if (!configuration.canChangeBaseUnit) {
+            setFormError('Sản phẩm chưa có chính xác một đơn vị cơ sở và đã có lịch sử. Không thể tự suy đoán đơn vị.')
+            return
+          }
+          setUnitId('')
+          setConversionUnits([])
+          setCanChangeBaseUnit(true)
+          return
+        }
+
+        setUnitId(String(baseUnits[0].unitId))
+        setCanChangeBaseUnit(configuration.canChangeBaseUnit)
+        setConversionUnits(configuration.units
+          .filter((unit) => !unit.isBaseUnit)
+          .map((unit) => ({
+            unitId: String(unit.unitId),
+            conversionToBase: String(unit.conversionToBase),
+            isInUse: unit.isInUse,
+          })))
+      })
+      .catch((error: unknown) => {
+        if (active) setFormError(getErrorMessage(error))
+      })
+      .finally(() => {
+        if (active) setUnitsLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [product])
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setFormError(null)
@@ -67,6 +118,12 @@ function ProductDialog({
     const selectedCategory = Number(categoryId)
     const selectedUnit = Number(unitId)
     const selectedBrand = brandId === '' ? null : Number(brandId)
+    const mappedUnitIds = [selectedUnit, ...conversionUnits.map((unit) => Number(unit.unitId))]
+    const submittedConversions = conversionUnits.map((unit) => ({
+      unitId: Number(unit.unitId),
+      conversionToBase: Number(unit.conversionToBase),
+      isBaseUnit: false,
+    }))
     const productBarcode = barcode.trim() || null
     const productDescription = description.trim() || null
     const errors: string[] = []
@@ -74,6 +131,18 @@ function ProductDialog({
     if (name.length === 0 || name.length > 180) errors.push('Tên sản phẩm phải có từ 1 đến 180 ký tự.')
     if (!Number.isInteger(selectedCategory) || selectedCategory < 1) errors.push('Vui lòng chọn danh mục hợp lệ.')
     if (!Number.isInteger(selectedUnit) || selectedUnit < 1) errors.push('Vui lòng chọn đơn vị tính hợp lệ.')
+    if (mappedUnitIds.some((id) => !Number.isInteger(id) || id < 1)) {
+      errors.push('Vui lòng chọn đơn vị cho tất cả các dòng quy đổi.')
+    }
+    if (new Set(mappedUnitIds).size !== mappedUnitIds.length) {
+      errors.push('Mỗi đơn vị chỉ được khai báo một lần cho sản phẩm.')
+    }
+    if (submittedConversions.some((unit) =>
+      !Number.isFinite(unit.conversionToBase)
+      || unit.conversionToBase <= 0
+      || Math.round(unit.conversionToBase * 1_000_000) !== unit.conversionToBase * 1_000_000)) {
+      errors.push('Tỷ lệ quy đổi phải lớn hơn 0 và có tối đa 6 chữ số thập phân.')
+    }
     if (selectedBrand !== null && (!Number.isInteger(selectedBrand) || selectedBrand < 1)) {
       errors.push('Thương hiệu không hợp lệ.')
     }
@@ -89,6 +158,10 @@ function ProductDialog({
       productName: name,
       categoryId: selectedCategory,
       unitId: selectedUnit,
+      units: [
+        { unitId: selectedUnit, conversionToBase: 1, isBaseUnit: true },
+        ...submittedConversions,
+      ],
       brandId: selectedBrand,
       barcode: productBarcode,
       description: productDescription,
@@ -115,7 +188,7 @@ function ProductDialog({
 
   return (
     <Modal
-      description="Các trường trong biểu mẫu khớp với hợp đồng Product API."
+      description="Tồn kho được chuẩn hóa theo đơn vị cơ sở; mỗi đơn vị đóng gói quy đổi trực tiếp về đơn vị này."
       onClose={onClose}
       title={product ? 'Cập nhật sản phẩm' : 'Thêm sản phẩm'}
       wide
@@ -146,8 +219,13 @@ function ProductDialog({
           <label className="form-field">
             <span>Đơn vị cơ sở <b>*</b></span>
             <select
-              disabled={Boolean(product?.unitId)}
-              onChange={(event) => setUnitId(event.target.value)}
+              disabled={Boolean(product && !canChangeBaseUnit)}
+              onChange={(event) => {
+                if (event.target.value !== unitId) {
+                  setConversionUnits([])
+                }
+                setUnitId(event.target.value)
+              }}
               required
               value={unitId}
             >
@@ -160,7 +238,19 @@ function ProductDialog({
                   </option>
                 ))}
             </select>
-            {product?.unitId ? <small>Đơn vị cơ sở không thể đổi khi chưa xác định hệ số quy đổi.</small> : null}
+            {product && !canChangeBaseUnit
+              ? <small>Không thể đổi đơn vị cơ sở sau khi sản phẩm đã có giao dịch hoặc lịch sử tồn kho.</small>
+              : null}
+            {product && canChangeBaseUnit
+              ? <small>
+                {product.unitId
+                  ? 'Đổi đơn vị cơ sở sẽ xóa các tỷ lệ hiện tại; hãy khai báo lại trực tiếp theo đơn vị cơ sở mới.'
+                  : 'Dữ liệu cũ không xác định được đơn vị cơ sở; hãy chọn đơn vị đúng và khai báo lại mọi tỷ lệ.'}
+              </small>
+              : null}
+            {!product
+              ? <small>Đổi đơn vị cơ sở sẽ xóa các tỷ lệ hiện tại để bạn khai báo lại trực tiếp theo đơn vị mới.</small>
+              : null}
           </label>
           <label className="form-field">
             <span>Thương hiệu</span>
@@ -182,6 +272,96 @@ function ProductDialog({
             <textarea maxLength={500} onChange={(event) => setDescription(event.target.value)} rows={3} value={description} />
           </label>
         </div>
+        <section className="form-field-wide">
+          <div className="table-toolbar-copy">
+            <strong>Đơn vị đóng gói và quy đổi</strong>
+            <span>1 đơn vị đóng gói = tỷ lệ × đơn vị cơ sở</span>
+          </div>
+          {unitsLoading ? <p>Đang tải đơn vị quy đổi…</p> : null}
+          <div className="receiving-putaway-list">
+            <div className="receiving-putaway-card">
+              <strong>
+                {units.find((unit) => String(unit.unitId) === unitId)?.unitName ?? 'Đơn vị cơ sở'}
+              </strong>
+              <span>1 đơn vị cơ sở = 1 đơn vị cơ sở</span>
+            </div>
+            {conversionUnits.map((conversion, index) => {
+              const selectedIds = new Set([
+                unitId,
+                ...conversionUnits.filter((_, itemIndex) => itemIndex !== index).map((item) => item.unitId),
+              ])
+              const conversionUnit = units.find((unit) => String(unit.unitId) === conversion.unitId)
+              const baseUnit = units.find((unit) => String(unit.unitId) === unitId)
+              return (
+                <div className="receiving-putaway-card" key={`conversion-${index}`}>
+                  <label className="form-field">
+                    <span>Đơn vị đóng gói</span>
+                    <select
+                      disabled={conversion.isInUse}
+                      onChange={(event) => setConversionUnits((current) => current.map((item, itemIndex) =>
+                        itemIndex === index ? { ...item, unitId: event.target.value } : item))}
+                      value={conversion.unitId}
+                    >
+                      <option value="">Chọn đơn vị</option>
+                      {units.filter((unit) =>
+                        (unit.isActive || String(unit.unitId) === conversion.unitId)
+                        && (!selectedIds.has(String(unit.unitId)) || String(unit.unitId) === conversion.unitId))
+                        .map((unit) => (
+                          <option key={unit.unitId} value={unit.unitId}>
+                            {unit.unitCode} — {unit.unitName}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label className="form-field">
+                    <span>Số {baseUnit?.unitName ?? 'đơn vị cơ sở'} trong 1 {conversionUnit?.unitName ?? 'đơn vị'}</span>
+                    <input
+                      max="999999999999.999999"
+                      min="0.000001"
+                      onChange={(event) => setConversionUnits((current) => current.map((item, itemIndex) =>
+                        itemIndex === index ? { ...item, conversionToBase: event.target.value } : item))}
+                      readOnly={conversion.isInUse}
+                      step="0.000001"
+                      type="number"
+                      value={conversion.conversionToBase}
+                    />
+                  </label>
+                  <span className="code-text">
+                    1 {conversionUnit?.unitName ?? 'đơn vị'} = {conversion.conversionToBase || '…'} {baseUnit?.unitName ?? 'đơn vị cơ sở'}
+                  </span>
+                  <button
+                    className="btn btn-small btn-danger-ghost"
+                    disabled={conversion.isInUse}
+                    onClick={() => setConversionUnits((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                    type="button"
+                  >
+                    {conversion.isInUse ? 'Đang dùng trong lịch sử' : 'Xóa đơn vị'}
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+          <button
+            className="btn btn-secondary"
+            disabled={unitsLoading || units.filter((unit) => unit.isActive).every((unit) =>
+              unit.unitId === Number(unitId)
+              || conversionUnits.some((conversion) => Number(conversion.unitId) === unit.unitId))}
+            onClick={() => {
+              const availableUnit = units.find((unit) => unit.isActive
+                && unit.unitId !== Number(unitId)
+                && !conversionUnits.some((conversion) => Number(conversion.unitId) === unit.unitId))
+              if (availableUnit) {
+                setConversionUnits((current) => [
+                  ...current,
+                  { unitId: String(availableUnit.unitId), conversionToBase: '', isInUse: false },
+                ])
+              }
+            }}
+            type="button"
+          >
+            + Thêm đơn vị đóng gói
+          </button>
+        </section>
         <div className="checkbox-row">
           <label className="checkbox-field">
             <input checked={isPerishable} onChange={(event) => setIsPerishable(event.target.checked)} type="checkbox" />
@@ -196,7 +376,7 @@ function ProductDialog({
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">
             Hủy
           </button>
-          <button className="btn btn-primary" disabled={saving} type="submit">
+          <button className="btn btn-primary" disabled={saving || unitsLoading || Boolean(formError)} type="submit">
             {saving ? 'Đang lưu…' : 'Lưu sản phẩm'}
           </button>
         </div>

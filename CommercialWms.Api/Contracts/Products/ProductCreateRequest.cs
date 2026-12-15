@@ -18,6 +18,8 @@ public sealed class ProductCreateRequest
     [Range(1, int.MaxValue)]
     public int UnitId { get; init; }
 
+    public IReadOnlyList<ProductUnitInputRequest>? Units { get; init; }
+
     [Range(1, int.MaxValue)]
     public int? BrandId { get; init; }
 

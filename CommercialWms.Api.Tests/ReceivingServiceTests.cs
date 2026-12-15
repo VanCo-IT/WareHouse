@@ -207,6 +207,71 @@ public sealed class ReceivingServiceTests
     }
 
     [Fact]
+    public async Task ConfirmReceipt_ConvertsPackageQuantityToBaseUnitForInventory()
+    {
+        await using var context = await CreateContextAsync(receiptLineCount: 1, receivedLineCount: 1);
+        context.Units.Add(new Unit { UnitId = 2, UnitCode = "CASE", UnitName = "Case" });
+        context.ProductUnits.Add(new ProductUnit
+        {
+            ProductUnitId = 2,
+            ProductId = 1,
+            UnitId = 2,
+            ConversionToBase = 100,
+            IsBaseUnit = false
+        });
+        var orderLine = await context.PurchaseOrderDetails.SingleAsync();
+        orderLine.UnitId = 2;
+        var receiptLine = await context.GoodsReceiptDetails.SingleAsync();
+        receiptLine.UnitId = 2;
+        await context.SaveChangesAsync();
+
+        var service = new ReceivingService(context);
+        await service.SaveCheckInAsync(
+            1,
+            new GoodsReceiptCheckInRequest
+            {
+                Lines =
+                [
+                    new GoodsReceiptCheckInLineRequest
+                    {
+                        GoodsReceiptDetailId = receiptLine.GoodsReceiptDetailId,
+                        ReceivedQuantity = 3,
+                        AcceptedQuantity = 3,
+                        RejectedQuantity = 0
+                    }
+                ]
+            },
+            null,
+            CancellationToken.None);
+        await service.SaveQualityInspectionAsync(1, CreateInspection("Pass"), CancellationToken.None);
+
+        var result = await service.ConfirmGoodsReceiptAsync(
+            1,
+            new ConfirmGoodsReceiptRequest
+            {
+                Putaway =
+                [
+                    new GoodsReceiptPutawayItemRequest
+                    {
+                        GoodsReceiptDetailId = receiptLine.GoodsReceiptDetailId,
+                        Quantity = 3,
+                        LotCode = "LOT-CASE-100",
+                        ManufacturerId = 1,
+                        CountryId = 1,
+                        BinId = 1
+                    }
+                ]
+            },
+            null,
+            CancellationToken.None);
+
+        Assert.Equal(3m, result.Lines.Single().AcceptedQuantity);
+        Assert.Equal(300m, (await context.InventoryBalances.SingleAsync()).QuantityOnHand);
+        Assert.Equal(300m, (await context.InventoryTransactions.SingleAsync()).QuantityChange);
+        Assert.Equal(2, (await context.PurchaseOrderDetails.SingleAsync()).UnitId);
+    }
+
+    [Fact]
     public async Task FailedQualityCheck_PreventsAcceptedQuantityFromEnteringInventory()
     {
         await using var context = await CreateContextAsync(receiptLineCount: 1, receivedLineCount: 1);

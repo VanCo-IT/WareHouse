@@ -185,6 +185,8 @@ function CreateOrderDialog({
         <div className="receiving-lines">
           {lines.map((line, index) => {
             const product = options.products.find(item => item.productId === line.productId)
+            const selectedUnit = product?.units.find(unit => unit.unitId === line.unitId)
+            const baseUnit = product?.units.find(unit => unit.isBaseUnit)
             return (
               <div className="receiving-order-line" key={index}>
                 <label className="form-field">
@@ -210,9 +212,16 @@ function CreateOrderDialog({
                   >
                     <option value="">Chọn đơn vị</option>
                     {(product?.units ?? []).map(unit => (
-                      <option key={unit.unitId} value={unit.unitId}>{unit.unitCode}</option>
+                      <option key={unit.unitId} value={unit.unitId}>
+                        {unit.unitCode} — {unit.unitName} (1 = {unit.conversionToBase} {baseUnit?.unitName ?? 'đơn vị cơ sở'})
+                      </option>
                     ))}
                   </select>
+                  {selectedUnit && baseUnit ? (
+                    <small className="code-text">
+                      Tồn kho và giữ chỗ dùng {baseUnit.unitName}: 1 {selectedUnit.unitName} = {selectedUnit.conversionToBase} {baseUnit.unitName}.
+                    </small>
+                  ) : null}
                 </label>
                 <label className="form-field">
                   <span>Số lượng <b>*</b></span>
