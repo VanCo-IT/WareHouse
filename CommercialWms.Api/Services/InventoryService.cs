@@ -150,6 +150,92 @@ public sealed class InventoryService(CommercialWmsDbContext dbContext) : IInvent
             totalOnHand - totalReserved);
     }
 
+    public async Task<ProductInventorySummaryResponse> GetProductStockSummaryAsync(
+        int productId,
+        CancellationToken cancellationToken,
+        int[]? warehouseScopeIds = null)
+    {
+        ValidatePositiveFilter(productId, "Product");
+        if (!await dbContext.Products.AnyAsync(item => item.ProductId == productId, cancellationToken))
+        {
+            throw new InventoryOperationException(404, "Product not found", "The requested product does not exist.");
+        }
+
+        var baseUnits = await (
+            from link in dbContext.ProductUnits.AsNoTracking()
+            join unit in dbContext.Units.AsNoTracking() on link.UnitId equals unit.UnitId
+            where link.ProductId == productId && link.IsBaseUnit
+            select new { unit.UnitCode, unit.UnitName }).Take(2).ToListAsync(cancellationToken);
+        var baseUnit = baseUnits.Count == 1 ? baseUnits[0] : null;
+
+        var balances =
+            from balance in dbContext.InventoryBalances.AsNoTracking()
+            join lot in dbContext.InventoryLots.AsNoTracking() on balance.LotId equals lot.LotId
+            join bin in dbContext.WarehouseBins.AsNoTracking() on balance.BinId equals bin.BinId
+            join shelf in dbContext.WarehouseShelves.AsNoTracking() on bin.ShelfId equals shelf.ShelfId
+            join rack in dbContext.WarehouseRacks.AsNoTracking() on shelf.RackId equals rack.RackId
+            join aisle in dbContext.WarehouseAisles.AsNoTracking() on rack.AisleId equals aisle.AisleId
+            join zone in dbContext.WarehouseZones.AsNoTracking() on aisle.ZoneId equals zone.ZoneId
+            join warehouse in dbContext.Warehouses.AsNoTracking() on zone.WarehouseId equals warehouse.WarehouseId
+            where lot.ProductId == productId
+            select new
+            {
+                warehouse.WarehouseId,
+                warehouse.WarehouseCode,
+                warehouse.WarehouseName,
+                balance.QuantityOnHand,
+                balance.QuantityReserved
+            };
+
+        if (warehouseScopeIds is not null)
+        {
+            balances = balances.Where(row => warehouseScopeIds.Contains(row.WarehouseId));
+        }
+
+        var warehouseRows = await balances
+            .GroupBy(row => new { row.WarehouseId, row.WarehouseCode, row.WarehouseName })
+            .Select(group => new
+            {
+                group.Key.WarehouseId,
+                group.Key.WarehouseCode,
+                group.Key.WarehouseName,
+                QuantityOnHand = group.Sum(row => row.QuantityOnHand),
+                QuantityReserved = group.Sum(row => row.QuantityReserved)
+            })
+            .OrderBy(row => row.WarehouseCode)
+            .ToListAsync(cancellationToken);
+        if (warehouseRows.Count == 0)
+        {
+            return new ProductInventorySummaryResponse(
+                productId,
+                baseUnit?.UnitCode,
+                baseUnit?.UnitName,
+                null,
+                null,
+                null,
+                []);
+        }
+
+        var warehouses = warehouseRows.Select(row => new ProductWarehouseStockResponse(
+            row.WarehouseId,
+            row.WarehouseCode,
+            row.WarehouseName,
+            row.QuantityOnHand,
+            row.QuantityReserved,
+            row.QuantityOnHand - row.QuantityReserved)).ToArray();
+        var totalOnHand = warehouses.Sum(row => row.QuantityOnHand);
+        var totalReserved = warehouses.Sum(row => row.QuantityReserved);
+
+        return new ProductInventorySummaryResponse(
+            productId,
+            baseUnit?.UnitCode,
+            baseUnit?.UnitName,
+            totalOnHand,
+            totalReserved,
+            totalOnHand - totalReserved,
+            warehouses);
+    }
+
     public async Task<InventoryTransactionPageResponse> GetTransactionsAsync(
         int? warehouseId,
         int? productId,

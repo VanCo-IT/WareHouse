@@ -16,10 +16,13 @@ import type {
   BrandResponse,
   CategoryResponse,
   ProductCreateRequest,
+  ProductDetailResponse,
+  ProductInventorySummaryResponse,
   ProductResponse,
   ProductUpdateRequest,
   UnitResponse,
 } from '../types/contracts'
+import { inventoryApi } from '../services/inventoryApi'
 
 type DialogProduct = ProductResponse | null | undefined
 type ConversionUnitDraft = {
@@ -31,6 +34,207 @@ const EMPTY_PRODUCTS: ProductResponse[] = []
 const EMPTY_CATEGORIES: CategoryResponse[] = []
 const EMPTY_BRANDS: BrandResponse[] = []
 const EMPTY_UNITS: UnitResponse[] = []
+
+function formatDetailDate(value: string | null) {
+  if (!value) return '—'
+  const date = new Date(`${value.slice(0, 10)}T00:00:00`)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('vi-VN')
+}
+
+function formatQuantity(value: number | null) {
+  return value === null ? '—' : value.toLocaleString('vi-VN', { maximumFractionDigits: 6 })
+}
+
+function ProductDetailsDialog({
+  product,
+  categories,
+  brands,
+  onClose,
+}: {
+  product: ProductResponse
+  categories: CategoryResponse[]
+  brands: BrandResponse[]
+  onClose: () => void
+}) {
+  const [detail, setDetail] = useState<ProductDetailResponse | null>(null)
+  const [stock, setStock] = useState<ProductInventorySummaryResponse | null>(null)
+  const [detailLoading, setDetailLoading] = useState(true)
+  const [stockLoading, setStockLoading] = useState(true)
+  const [detailError, setDetailError] = useState<string | null>(null)
+  const [stockError, setStockError] = useState<string | null>(null)
+  const [stockForbidden, setStockForbidden] = useState(false)
+  const [retry, setRetry] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    void catalogApi.getProductDetails(product.productId)
+      .then((response) => {
+        if (active) setDetail(response)
+      })
+      .catch((error: unknown) => {
+        if (active) setDetailError(getErrorMessage(error))
+      })
+      .finally(() => {
+        if (active) setDetailLoading(false)
+      })
+
+    void inventoryApi.productSummary(product.productId)
+      .then((response) => {
+        if (active) setStock(response)
+      })
+      .catch((error: unknown) => {
+        if (!active) return
+        if (error instanceof ApiError && error.status === 403) {
+          setStockForbidden(true)
+        } else {
+          setStockError(getErrorMessage(error))
+        }
+      })
+      .finally(() => {
+        if (active) setStockLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [product.productId, retry])
+
+  function retryRequests() {
+    setDetailLoading(true)
+    setStockLoading(true)
+    setDetailError(null)
+    setStockError(null)
+    setStockForbidden(false)
+    setRetry((value) => value + 1)
+  }
+
+  const productInfo = detail?.product ?? product
+  const baseUnit = detail?.units.find((unit) => unit.isBaseUnit)
+  const categoryName = categories.find((category) => category.categoryId === productInfo.categoryId)?.categoryName
+  const brandName = brands.find((brand) => brand.brandId === productInfo.brandId)?.brandName
+  const baseUnitName = baseUnit?.unitName
+    ?? unitsFallbackName(productInfo.unitId)
+
+  function unitsFallbackName(unitId: number | null) {
+    return unitId === null ? 'Chưa xác định' : `#${unitId}`
+  }
+
+  return (
+    <Modal
+      className="product-detail-modal"
+      description={`Chi tiết danh mục và tồn kho hiện tại của ${productInfo.sku}.`}
+      onClose={onClose}
+      title="Chi tiết sản phẩm"
+      wide
+    >
+      <div className="product-detail-content">
+        <section className="product-detail-section">
+          <h3>Thông tin cơ bản</h3>
+          {detailError ? <ErrorBanner message={`Không tải được thông tin chi tiết: ${detailError}`} onRetry={retryRequests} /> : null}
+          <div className="product-detail-grid">
+            <div><span>Mã sản phẩm</span><strong>{productInfo.sku}</strong></div>
+            <div><span>Tên sản phẩm</span><strong>{productInfo.productName}</strong></div>
+            <div><span>Danh mục</span><strong>{categoryName ?? `#${productInfo.categoryId}`}</strong></div>
+            <div><span>Thương hiệu</span><strong>{brandName ?? '—'}</strong></div>
+            <div><span>Đơn vị cơ sở</span><strong>{baseUnit ? `${baseUnit.unitName} (${baseUnit.unitCode})` : baseUnitName}</strong></div>
+            <div><span>Mã vạch</span><strong>{productInfo.barcode ?? '—'}</strong></div>
+            <div><span>Trạng thái</span><strong>{productInfo.isActive ? 'Đang hoạt động' : 'Ngừng hoạt động'}</strong></div>
+            <div><span>Bảo quản</span><strong>{productInfo.isPerishable ? 'Hàng dễ hỏng' : 'Thông thường'}</strong></div>
+            <div className="product-detail-field-wide"><span>Mô tả</span><strong>{productInfo.description ?? 'Chưa có mô tả.'}</strong></div>
+          </div>
+        </section>
+
+        <section className="product-detail-section">
+          <h3>Đơn vị và quy đổi</h3>
+          {detailLoading ? <p className="product-detail-empty">Đang tải đơn vị quy đổi…</p> : null}
+          {!detailLoading && detail && detail.units.length === 0
+            ? <p className="product-detail-empty">Chưa có dữ liệu đơn vị quy đổi.</p>
+            : null}
+          {detail && detail.units.length > 0 ? (
+            <div className="product-detail-list">
+              {detail.units.map((unit) => (
+                <div className="product-detail-list-row" key={unit.unitId}>
+                  <strong>{unit.unitName} ({unit.unitCode}){unit.isBaseUnit ? ' · Cơ sở' : ''}</strong>
+                  <span>
+                    {unit.isBaseUnit
+                      ? `1 ${unit.unitName} = 1 ${unit.unitName}`
+                      : `1 ${unit.unitName} = ${formatQuantity(unit.conversionToBase)} ${baseUnit?.unitName ?? 'đơn vị cơ sở'}`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </section>
+
+        <section className="product-detail-section">
+          <h3>Thông tin bảo quản chi tiết</h3>
+          {detailLoading ? <p className="product-detail-empty">Đang tải thông tin bảo quản…</p> : null}
+          {!detailLoading && detail && detail.storageRequirements.length === 0
+            ? <p className="product-detail-empty">Chưa có thông tin bảo quản chi tiết.</p>
+            : null}
+          {detail && detail.storageRequirements.length > 0 ? (
+            <div className="product-detail-list">
+              {detail.storageRequirements.map((requirement, index) => (
+                <div className="product-detail-list-row" key={`${requirement.effectiveFrom}-${index}`}>
+                  <strong>
+                    {requirement.minTemperatureC === null && requirement.maxTemperatureC === null
+                      ? 'Nhiệt độ: không quy định'
+                      : `${requirement.minTemperatureC ?? '—'}°C đến ${requirement.maxTemperatureC ?? '—'}°C`}
+                  </strong>
+                  <span>{requirement.storageNote ?? 'Không có ghi chú'} · Hiệu lực {formatDetailDate(requirement.effectiveFrom)} – {formatDetailDate(requirement.effectiveTo)}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </section>
+
+        <section className="product-detail-section">
+          <h3>Tồn kho thực tế{stock?.baseUnitName ? ` · ${stock.baseUnitName}` : ''}</h3>
+          {stockLoading ? <p className="product-detail-empty">Đang tải số liệu tồn kho…</p> : null}
+          {stockForbidden ? (
+            <p className="product-detail-empty" role="status">Bạn không có quyền xem tồn kho theo phạm vi kho được phân công.</p>
+          ) : null}
+          {stockError ? <ErrorBanner message={`Không tải được tồn kho: ${stockError}`} onRetry={retryRequests} /> : null}
+          {stock && stock.totalOnHand === null
+            ? <p className="product-detail-empty">Chưa có dữ liệu tồn kho.</p>
+            : null}
+          {stock && stock.totalOnHand !== null ? (
+            <>
+              <div className="product-detail-stock-totals">
+                <div><span>Tổng tồn</span><strong>{formatQuantity(stock.totalOnHand)}</strong></div>
+                <div><span>Đang giữ chỗ</span><strong>{formatQuantity(stock.totalReserved)}</strong></div>
+                <div><span>Khả dụng</span><strong>{formatQuantity(stock.totalAvailable)}</strong></div>
+              </div>
+              <div className="table-scroll">
+                <table className="data-table product-detail-stock-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Kho</th>
+                      <th className="align-right" scope="col">Tổng tồn</th>
+                      <th className="align-right" scope="col">Giữ chỗ</th>
+                      <th className="align-right" scope="col">Khả dụng</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {stock.warehouses.map((warehouse) => (
+                      <tr key={warehouse.warehouseId}>
+                        <td><strong>{warehouse.warehouseName}</strong><small className="code-text">{warehouse.warehouseCode}</small></td>
+                        <td className="align-right">{formatQuantity(warehouse.quantityOnHand)}</td>
+                        <td className="align-right">{formatQuantity(warehouse.quantityReserved)}</td>
+                        <td className="align-right">{formatQuantity(warehouse.quantityAvailable)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="product-detail-unit-note">Số lượng được chuẩn hóa theo đơn vị cơ sở: {stock.baseUnitName ?? 'chưa xác định'}.</p>
+            </>
+          ) : null}
+        </section>
+      </div>
+    </Modal>
+  )
+}
 
 function ProductDialog({
   product,
@@ -394,6 +598,7 @@ function ProductsPage() {
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [dialogProduct, setDialogProduct] = useState<DialogProduct>(undefined)
+  const [detailsProduct, setDetailsProduct] = useState<ProductResponse | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const products = query.data ?? EMPTY_PRODUCTS
@@ -489,6 +694,9 @@ function ProductsPage() {
       align: 'right' as const,
       render: (item: ProductResponse) => (
         <div className="row-actions">
+          <button className="btn btn-small btn-secondary" onClick={() => setDetailsProduct(item)} type="button">
+            Chi tiết
+          </button>
           <button className="btn btn-small btn-secondary" onClick={() => setDialogProduct(item)} type="button">
             Sửa
           </button>
@@ -565,6 +773,15 @@ function ProductsPage() {
           onClose={() => setDialogProduct(undefined)}
           onSaved={saved}
           product={dialogProduct}
+        />
+      ) : null}
+      {detailsProduct ? (
+        <ProductDetailsDialog
+          brands={brands}
+          categories={categories}
+          key={detailsProduct.productId}
+          onClose={() => setDetailsProduct(null)}
+          product={detailsProduct}
         />
       ) : null}
     </>

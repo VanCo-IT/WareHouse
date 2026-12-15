@@ -47,6 +47,29 @@ public sealed class InventoryController(
             warehouseScope));
     }
 
+    [HttpGet("products/{productId:int}/summary")]
+    [ProducesResponseType(typeof(ProductInventorySummaryResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ProductInventorySummaryResponse>> GetProductStockSummary(
+        int productId,
+        CancellationToken cancellationToken)
+    {
+        var warehouseScope = warehouseAuthorization.IsAdmin(User)
+            ? null
+            : warehouseAuthorization.GetWarehouseIds(User);
+        if (warehouseScope is { Length: 0 })
+        {
+            return Forbid();
+        }
+
+        return await Run(() => inventoryService.GetProductStockSummaryAsync(
+            productId,
+            cancellationToken,
+            warehouseScope));
+    }
+
     [HttpGet("transactions")]
     [ProducesResponseType(typeof(InventoryTransactionPageResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]

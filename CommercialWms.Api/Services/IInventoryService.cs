@@ -15,6 +15,11 @@ public interface IInventoryService
         CancellationToken cancellationToken,
         int[]? warehouseScopeIds = null);
 
+    Task<ProductInventorySummaryResponse> GetProductStockSummaryAsync(
+        int productId,
+        CancellationToken cancellationToken,
+        int[]? warehouseScopeIds = null);
+
     Task<InventoryTransactionPageResponse> GetTransactionsAsync(
         int? warehouseId,
         int? productId,

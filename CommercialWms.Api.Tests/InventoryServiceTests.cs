@@ -193,6 +193,72 @@ public sealed class InventoryServiceTests
         Assert.Empty(await context.InventoryTransactions.ToListAsync());
     }
 
+    [Fact]
+    public async Task ProductStockSummary_AggregatesAllBalancesAndHonorsWarehouseScope()
+    {
+        await using var context = await CreateSeededContextAsync();
+        context.Units.Add(new Unit { UnitId = 1, UnitCode = "EA", UnitName = "Each" });
+        context.ProductUnits.Add(new ProductUnit
+        {
+            ProductUnitId = 1,
+            ProductId = 1,
+            UnitId = 1,
+            ConversionToBase = 1,
+            IsBaseUnit = true
+        });
+        context.InventoryBalances.Add(new InventoryBalance
+        {
+            BalanceId = 3,
+            LotId = 1,
+            BinId = 3,
+            QuantityOnHand = 7,
+            QuantityReserved = 2
+        });
+        await context.SaveChangesAsync();
+        var service = new InventoryService(context);
+
+        var scoped = await service.GetProductStockSummaryAsync(1, CancellationToken.None, [2]);
+        var all = await service.GetProductStockSummaryAsync(1, CancellationToken.None);
+
+        Assert.Equal("EA", scoped.BaseUnitCode);
+        Assert.Equal("Each", scoped.BaseUnitName);
+        Assert.Equal(7m, scoped.TotalOnHand);
+        Assert.Equal(2m, scoped.TotalReserved);
+        Assert.Equal(5m, scoped.TotalAvailable);
+        var scopedWarehouse = Assert.Single(scoped.Warehouses);
+        Assert.Equal(2, scopedWarehouse.WarehouseId);
+        Assert.Equal(7m, scopedWarehouse.QuantityOnHand);
+        Assert.Equal(21m, all.TotalOnHand);
+        Assert.Equal(5m, all.TotalReserved);
+        Assert.Equal(16m, all.TotalAvailable);
+        Assert.Equal(2, all.Warehouses.Count);
+    }
+
+    [Fact]
+    public async Task ProductStockSummary_UsesEmptyValuesForNoBalancesAndReturnsNotFoundForUnknownProduct()
+    {
+        await using var context = await CreateSeededContextAsync();
+        context.Products.Add(new Product
+        {
+            ProductId = 2,
+            SKU = "SKU-EMPTY",
+            ProductName = "No stock product",
+            CategoryId = 1
+        });
+        await context.SaveChangesAsync();
+        var service = new InventoryService(context);
+
+        var summary = await service.GetProductStockSummaryAsync(2, CancellationToken.None);
+        var missingProduct = await Record.ExceptionAsync(() =>
+            service.GetProductStockSummaryAsync(999, CancellationToken.None));
+
+        Assert.Null(summary.TotalOnHand);
+        Assert.Null(summary.TotalReserved);
+        Assert.Null(summary.TotalAvailable);
+        Assert.Empty(summary.Warehouses);
+        AssertInventoryError(missingProduct, 404);
+    }
+
     private static void AssertInventoryError(Exception? exception, int expectedStatusCode)
     {
         Assert.NotNull(exception);

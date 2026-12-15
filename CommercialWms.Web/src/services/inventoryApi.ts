@@ -5,10 +5,12 @@ import type {
   InventoryStockPageResponse,
   InventoryTransactionPageResponse,
   InventoryTransactionResponse,
+  ProductInventorySummaryResponse,
 } from '../types/contracts'
 
 export const inventoryRoutes = {
   stock: '/api/inventory',
+  productSummary: (productId: number) => `/api/inventory/products/${encodeURIComponent(String(productId))}/summary`,
   transactions: '/api/inventory/transactions',
   adjustments: '/api/inventory/adjustments',
   transfers: '/api/inventory/transfers',
@@ -34,6 +36,8 @@ export const inventoryApi = {
     pageSize?: number
   }) =>
     apiClient.get<InventoryStockPageResponse>(withQuery(inventoryRoutes.stock, filters)),
+  productSummary: (productId: number) =>
+    apiClient.get<ProductInventorySummaryResponse>(inventoryRoutes.productSummary(productId)),
   transactions: (filters: {
     warehouseId?: number
     productId?: number

@@ -16,6 +16,7 @@ import type {
   ManufacturerResponse,
   ManufacturerUpdateRequest,
   ProductCreateRequest,
+  ProductDetailResponse,
   ProductResponse,
   ProductUnitsResponse,
   ProductUpdateRequest,
@@ -110,6 +111,8 @@ export const catalogApi = {
   deleteBrand: (id: number) => apiClient.delete(apiRoutes.brand(id)),
 
   getProducts: () => apiClient.get<ProductResponse[]>(apiRoutes.products),
+  getProductDetails: (id: number) =>
+    apiClient.get<ProductDetailResponse>(`${apiRoutes.product(id)}/details`),
   getProductUnits: (id: number) =>
     apiClient.get<ProductUnitsResponse>(apiRoutes.productUnits(id)),
   createProduct: (request: ProductCreateRequest) =>

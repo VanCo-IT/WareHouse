@@ -79,6 +79,52 @@ public sealed class ProductsController(CommercialWmsDbContext dbContext) : Contr
         return Ok(response);
     }
 
+    [HttpGet("{id:int}/details")]
+    [ProducesResponseType(typeof(ProductDetailResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ProductDetailResponse>> GetProductDetails(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var product = await dbContext.Products.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.ProductId == id, cancellationToken);
+        if (product is null)
+        {
+            return NotFound();
+        }
+
+        var mappings = await (
+            from link in dbContext.ProductUnits.AsNoTracking()
+            join unit in dbContext.Units.AsNoTracking() on link.UnitId equals unit.UnitId
+            where link.ProductId == id
+            orderby link.IsBaseUnit descending, unit.UnitName
+            select new ProductUnitDetailResponse(
+                link.UnitId,
+                unit.UnitCode,
+                unit.UnitName,
+                link.ConversionToBase,
+                link.IsBaseUnit)).ToListAsync(cancellationToken);
+        var baseUnitIds = mappings.Where(mapping => mapping.IsBaseUnit)
+            .Select(mapping => mapping.UnitId)
+            .Take(2)
+            .ToArray();
+        var storageRequirements = await dbContext.ProductStorageRequirements.AsNoTracking()
+            .Where(item => item.ProductId == id)
+            .OrderByDescending(item => item.EffectiveFrom)
+            .Select(item => new ProductStorageRequirementResponse(
+                item.MinTemperatureC,
+                item.MaxTemperatureC,
+                item.StorageNote,
+                item.EffectiveFrom,
+                item.EffectiveTo))
+            .ToListAsync(cancellationToken);
+
+        return Ok(new ProductDetailResponse(
+            ToResponse(product, baseUnitIds.Length == 1 ? baseUnitIds[0] : null),
+            mappings,
+            storageRequirements));
+    }
+
     [HttpGet("{id:int}/units")]
     [ProducesResponseType(typeof(ProductUnitsResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

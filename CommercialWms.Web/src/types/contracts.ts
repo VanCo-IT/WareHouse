@@ -179,6 +179,28 @@ export interface ProductUnitsResponse {
   units: ProductUnitManagementResponse[]
 }
 
+export interface ProductDetailResponse {
+  product: ProductResponse
+  units: ProductUnitDetailResponse[]
+  storageRequirements: ProductStorageRequirementResponse[]
+}
+
+export interface ProductUnitDetailResponse {
+  unitId: number
+  unitCode: string
+  unitName: string
+  conversionToBase: number
+  isBaseUnit: boolean
+}
+
+export interface ProductStorageRequirementResponse {
+  minTemperatureC: number | null
+  maxTemperatureC: number | null
+  storageNote: string | null
+  effectiveFrom: string
+  effectiveTo: string | null
+}
+
 export interface SupplierResponse {
   supplierId: number
   supplierCode: string
@@ -614,6 +636,25 @@ export interface InventoryStockPageResponse {
   totalOnHand: number
   totalReserved: number
   totalAvailable: number
+}
+
+export interface ProductInventorySummaryResponse {
+  productId: number
+  baseUnitCode: string | null
+  baseUnitName: string | null
+  totalOnHand: number | null
+  totalReserved: number | null
+  totalAvailable: number | null
+  warehouses: ProductWarehouseStockResponse[]
+}
+
+export interface ProductWarehouseStockResponse {
+  warehouseId: number
+  warehouseCode: string
+  warehouseName: string
+  quantityOnHand: number
+  quantityReserved: number
+  quantityAvailable: number
 }
 
 export interface InventoryTransactionResponse {
