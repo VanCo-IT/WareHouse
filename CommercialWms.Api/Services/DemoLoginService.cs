@@ -18,6 +18,8 @@ public sealed class DemoLoginService(
     private const string DongNaiWarehouseCode = "DEMO-QUICK-WH-DNI";
     private const string HanoiWarehouseCode = "DEMO-QUICK-WH-HAN";
     private const string CentralWarehouseCode = "DEMO-WH-CENTRAL";
+    private const string ReservedSystemAdminUserName = "VanCoAdmin";
+    private const string SystemAdminLabel = "VanCoAdmin";
 
     private static readonly DemoAccountDefinition[] Definitions =
     [
@@ -88,7 +90,7 @@ public sealed class DemoLoginService(
 
     public IReadOnlyList<DemoLoginAccountResponse> GetConfiguredAccounts()
     {
-        return Definitions.Select(definition =>
+        var accounts = Definitions.Select(definition =>
         {
             var userName = configuration[$"DemoLogin:Accounts:{definition.ConfigurationKey}:UserName"]?.Trim();
             var password = configuration[$"DemoLogin:Accounts:{definition.ConfigurationKey}:Password"];
@@ -96,7 +98,18 @@ public sealed class DemoLoginService(
         })
             .Where(account => !string.IsNullOrWhiteSpace(account.UserName)
                 && !string.IsNullOrEmpty(account.Password))
-            .ToArray();
+            .ToList();
+
+        var systemAdminPassword = configuration["Authentication:SystemAdmin:Password"];
+        if (!string.IsNullOrWhiteSpace(systemAdminPassword))
+        {
+            accounts.Insert(0, new DemoLoginAccountResponse(
+                SystemAdminLabel,
+                ReservedSystemAdminUserName,
+                systemAdminPassword));
+        }
+
+        return accounts.ToArray();
     }
 
     private async Task EnsureDemoWarehousesAsync(CancellationToken cancellationToken)
@@ -151,6 +164,11 @@ public sealed class DemoLoginService(
             {
                 throw new InvalidOperationException(
                     $"Demo username for {definition.ConfigurationKey} must be a valid email address.");
+            }
+            if (string.Equals(userName, ReservedSystemAdminUserName, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"The username '{ReservedSystemAdminUserName}' is reserved for SystemAdmin and cannot be used by demo accounts.");
             }
 
             if (password.Length < 12)

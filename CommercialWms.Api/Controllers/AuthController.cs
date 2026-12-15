@@ -5,6 +5,7 @@ using System.Text;
 using System.Data;
 using System.ComponentModel.DataAnnotations;
 using CommercialWms.Api.Contracts.Auth;
+using CommercialWms.Api.Controllers;
 using CommercialWms.Api.Data;
 using CommercialWms.Api.Entities;
 using Microsoft.AspNetCore.Authorization;
@@ -46,6 +47,14 @@ public sealed class AuthController(
         if (!FixedTimeEquals(configuredKey, request.BootstrapKey))
         {
             return Unauthorized();
+        }
+        if (string.Equals(request.UserName.Trim(), "VanCoAdmin", StringComparison.OrdinalIgnoreCase))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "The VanCoAdmin identity is reserved for SystemAdmin provisioning."
+            });
         }
 
         await using var transaction = dbContext.Database.IsRelational()
@@ -96,6 +105,20 @@ public sealed class AuthController(
                 statusCode: StatusCodes.Status500InternalServerError);
         }
 
+        var bootstrapActor = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+                new Claim(ClaimTypes.NameIdentifier, "AdminBootstrap"),
+                new Claim(ClaimTypes.Name, "AdminBootstrap")
+        ],
+        "AdminBootstrap"));
+        dbContext.AuditLogs.Add(AdminAuditLogFactory.Create(
+                bootstrapActor,
+                "Bootstrap",
+                "ApplicationUser",
+                user.Id.ToString(),
+                null,
+                new { user.UserName, user.EmployeeId, SystemRole = SystemRoles.Admin }));
+        await dbContext.SaveChangesAsync(cancellationToken);
         if (transaction is not null)
         {
             await transaction.CommitAsync(cancellationToken);
@@ -152,7 +175,29 @@ public sealed class AuthController(
         {
             return InvalidCredentials();
         }
+        if (!await HasValidSystemAdminIdentityAsync(user, cancellationToken))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ProblemDetails
+            {
+                Status = StatusCodes.Status403Forbidden,
+                Title = "SystemAdmin access is restricted to the unique VanCoAdmin account."
+            });
+        }
 
+        var loginActor = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new Claim(ClaimTypes.Name, user.UserName ?? string.Empty)
+        ],
+        "login"));
+        dbContext.AuditLogs.Add(AdminAuditLogFactory.Create(
+            loginActor,
+            "Login",
+            "ApplicationUser",
+            user.Id.ToString(),
+            null,
+            new { Succeeded = true }));
+        await dbContext.SaveChangesAsync(cancellationToken);
         return Ok(await CreateLoginResponseAsync(user, cancellationToken));
     }
 
@@ -273,6 +318,34 @@ public sealed class AuthController(
             Status = StatusCodes.Status401Unauthorized,
             Title = "Tên đăng nhập/email hoặc mật khẩu không chính xác."
         });
+
+    private async Task<bool> HasValidSystemAdminIdentityAsync(
+        ApplicationUser user,
+        CancellationToken cancellationToken)
+    {
+        var roles = await userManager.GetRolesAsync(user);
+        var isReservedAccount = string.Equals(user.UserName, "VanCoAdmin", StringComparison.OrdinalIgnoreCase);
+        var hasSystemAdminRole = roles.Contains(SystemRoles.SystemAdmin, StringComparer.Ordinal);
+        if (!isReservedAccount && !hasSystemAdminRole)
+        {
+            return true;
+        }
+        if (!string.Equals(user.UserName, "VanCoAdmin", StringComparison.Ordinal)
+            || roles.Count != 1
+            || !hasSystemAdminRole)
+        {
+            return false;
+        }
+
+        var assignedSystemAdmins = await (
+            from userRole in dbContext.UserRoles.AsNoTracking()
+            join role in dbContext.Roles.AsNoTracking()
+                on userRole.RoleId equals role.Id
+            where role.Name == SystemRoles.SystemAdmin
+            select userRole.UserId)
+            .ToListAsync(cancellationToken);
+        return assignedSystemAdmins.Count == 1 && assignedSystemAdmins[0] == user.Id;
+    }
 
     private static bool FixedTimeEquals(string expected, string provided)
     {

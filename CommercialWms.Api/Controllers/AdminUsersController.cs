@@ -5,11 +5,13 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
+using System.Security.Claims;
 
 namespace CommercialWms.Api.Controllers;
 
 [ApiController]
-[Authorize(Roles = SystemRoles.Admin)]
+[Authorize(Roles = SystemRoles.SystemAdmin)]
 [Route("api/admin/users")]
 public sealed class AdminUsersController(
     CommercialWmsDbContext dbContext,
@@ -44,11 +46,60 @@ public sealed class AdminUsersController(
         return Ok(responses);
     }
 
+    [HttpGet("roles")]
+    public ActionResult<IReadOnlyList<AdminUserRoleOption>> GetSystemRoles()
+    {
+        IReadOnlyList<AdminUserRoleOption> roles =
+        [
+            new(SystemRoles.AreaManager, "Quản lý khu vực", true),
+            new(SystemRoles.Accounting, "Kế toán", true),
+            new(SystemRoles.VanCoTester, "Kiểm thử giới hạn sản phẩm/nhập/xuất", true),
+            new(SystemRoles.Admin, "Quản trị nghiệp vụ cũ", false),
+            new(SystemRoles.SystemAdmin, "Quản trị ứng dụng tối cao", false)
+        ];
+        return Ok(roles);
+    }
+
     [HttpPost]
     public async Task<ActionResult<AdminUserResponse>> CreateUser(
         AdminUserCreateRequest request,
         CancellationToken cancellationToken)
     {
+        if (string.Equals(request.UserName.Trim(), "VanCoAdmin", StringComparison.OrdinalIgnoreCase))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "The VanCoAdmin identity is reserved and cannot be created through user management."
+            });
+        }
+        var assignableRoles = new[]
+        {
+            SystemRoles.AreaManager,
+            SystemRoles.Accounting,
+            SystemRoles.VanCoTester
+        };
+        if (!string.IsNullOrWhiteSpace(request.SystemRole)
+            && !assignableRoles.Contains(request.SystemRole, StringComparer.Ordinal))
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "The requested system role cannot be assigned during account creation."
+            });
+        }
+        if (!string.IsNullOrWhiteSpace(request.SystemRole)
+            && !await dbContext.Roles.AnyAsync(
+                item => item.Name == request.SystemRole,
+                cancellationToken))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = $"The system role '{request.SystemRole}' has not been initialized."
+            });
+        }
+
         var employee = await dbContext.Employees
             .SingleOrDefaultAsync(
                 item => item.EmployeeId == request.EmployeeId && item.IsActive,
@@ -138,7 +189,19 @@ public sealed class AdminUsersController(
     {
         var user = await dbContext.ApplicationUsers
             .SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
-        if (user is null || !user.EmployeeId.HasValue)
+        if (user is null)
+        {
+            return NotFound();
+        }
+        if (IsReservedSystemAdmin(user))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "The VanCoAdmin account cannot be modified or locked through user management."
+            });
+        }
+        if (!user.EmployeeId.HasValue)
         {
             return NotFound();
         }
@@ -219,4 +282,127 @@ public sealed class AdminUsersController(
             roles.ToArray(),
             user.IsActive));
     }
+
+    [HttpPut("{id:int}/roles")]
+    public async Task<IActionResult> UpdateUserRoles(
+        int id,
+        AdminUserRolesUpdateRequest request,
+        CancellationToken cancellationToken)
+    {
+        var user = await userManager.FindByIdAsync(id.ToString());
+        if (user is null)
+        {
+            return NotFound();
+        }
+        if (IsReservedSystemAdmin(user))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "SystemAdmin privileges are reserved for the single VanCoAdmin identity."
+            });
+        }
+        if (User.FindFirstValue(ClaimTypes.NameIdentifier) == user.Id.ToString())
+        {
+            return Conflict(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "An administrator cannot change their own system roles."
+            });
+        }
+
+        if (request.SystemRoles is null
+            || request.SystemRoles.Any(string.IsNullOrWhiteSpace))
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "System roles must be provided as valid role names."
+            });
+        }
+
+        var requestedRoles = request.SystemRoles
+            .Select(role => role.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var assignableRoles = new[]
+        {
+            SystemRoles.Admin,
+            SystemRoles.AreaManager,
+            SystemRoles.Accounting,
+            SystemRoles.VanCoTester
+        };
+        if (requestedRoles.Any(role => !assignableRoles.Contains(role, StringComparer.Ordinal))
+            || requestedRoles.Contains(SystemRoles.Admin, StringComparer.Ordinal)
+                && !await userManager.IsInRoleAsync(user, SystemRoles.Admin)
+            || requestedRoles.Contains(SystemRoles.VanCoTester, StringComparer.Ordinal)
+                && requestedRoles.Length != 1)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "The requested system roles are not assignable or violate the restricted tester role."
+            });
+        }
+
+        foreach (var role in requestedRoles)
+        {
+            if (!await userManager.IsInRoleAsync(user, role)
+                && !await dbContext.Roles.AnyAsync(item => item.Name == role, cancellationToken))
+            {
+                return Conflict(new ProblemDetails
+                {
+                    Status = StatusCodes.Status409Conflict,
+                    Title = $"The system role '{role}' has not been initialized."
+                });
+            }
+        }
+
+        await using var transaction = dbContext.Database.IsRelational()
+            ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
+        var oldRoles = (await userManager.GetRolesAsync(user)).ToArray();
+        var removeRoles = oldRoles.Except(requestedRoles, StringComparer.Ordinal).ToArray();
+        var addRoles = requestedRoles.Except(oldRoles, StringComparer.Ordinal).ToArray();
+        var removeResult = removeRoles.Length == 0
+            ? IdentityResult.Success
+            : await userManager.RemoveFromRolesAsync(user, removeRoles);
+        if (!removeResult.Succeeded)
+        {
+            return IdentityProblem("System roles could not be revoked.", removeResult);
+        }
+
+        var addResult = addRoles.Length == 0
+            ? IdentityResult.Success
+            : await userManager.AddToRolesAsync(user, addRoles);
+        if (!addResult.Succeeded)
+        {
+            return IdentityProblem("System roles could not be assigned.", addResult);
+        }
+
+        dbContext.AuditLogs.Add(AdminAuditLogFactory.Create(
+            User,
+            "UpdateRoles",
+            "ApplicationUser",
+            user.Id.ToString(),
+            new { SystemRoles = oldRoles },
+            new { SystemRoles = requestedRoles }));
+        await dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+        return NoContent();
+    }
+
+    private static bool IsReservedSystemAdmin(ApplicationUser user) =>
+        string.Equals(user.UserName, "VanCoAdmin", StringComparison.OrdinalIgnoreCase);
+
+    private BadRequestObjectResult IdentityProblem(string title, IdentityResult result) =>
+        BadRequest(new ProblemDetails
+        {
+            Status = StatusCodes.Status400BadRequest,
+            Title = title,
+            Detail = string.Join(" ", result.Errors.Select(error => error.Description))
+        });
 }

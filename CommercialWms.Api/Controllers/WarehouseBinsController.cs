@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CommercialWms.Api.Controllers;
 
 [ApiController]
-[Authorize(Roles = SystemRoles.Admin)]
+[Authorize(Roles = SystemRoles.SystemAdmin)]
 [Route("api/[controller]")]
 public sealed class WarehouseBinsController(CommercialWmsDbContext dbContext) : ControllerBase
 {

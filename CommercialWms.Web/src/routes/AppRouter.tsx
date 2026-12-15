@@ -1,4 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import type { ReactNode } from 'react'
 import AppLayout from '../layouts/AppLayout'
 import BrandsPage from '../pages/BrandsPage'
 import CategoriesPage from '../pages/CategoriesPage'
@@ -27,41 +28,57 @@ interface AppRouterProps {
 }
 
 function AppRouter({ user, onLogout }: AppRouterProps) {
-  const defaultPath = user.roles.includes('Admin')
-    ? '/admin'
-    : user.warehouseScopes.length > 0
-      ? '/requests'
-      : '/dashboard'
+  const isSystemAdmin = user.roles.includes('SystemAdmin')
+  const isTester = user.roles.includes('VanCoTester')
+  const defaultPath = isSystemAdmin
+    ? '/system-admin'
+    : isTester
+      ? '/products'
+      : user.warehouseScopes.length > 0
+        ? '/requests'
+        : '/dashboard'
+  const roleRestrictedPage = (
+    element: ReactNode,
+    testerAllowed = false,
+    systemAdminAllowed = false,
+  ) => {
+    if (isSystemAdmin && !systemAdminAllowed) {
+      return <Navigate replace to="/system-admin" />
+    }
+    if (isTester && !testerAllowed) {
+      return <Navigate replace to="/products" />
+    }
+    return element
+  }
 
   return (
     <BrowserRouter>
       <Routes>
         <Route element={<AppLayout onLogout={onLogout} user={user} />}>
           <Route element={<Navigate replace to={defaultPath} />} path="/" />
-          <Route element={<DashboardPage />} path="/dashboard" />
-          <Route element={<CategoriesPage />} path="/categories" />
-          <Route element={<CountriesPage />} path="/countries" />
-          <Route element={<CurrenciesPage />} path="/currencies" />
-          <Route element={<CustomersPage />} path="/customers" />
-          <Route element={<UnitsPage />} path="/units" />
-          <Route element={<ManufacturersPage />} path="/manufacturers" />
-          <Route element={<BrandsPage />} path="/brands" />
-          <Route element={<ProductsPage />} path="/products" />
-          <Route element={<SuppliersPage />} path="/suppliers" />
-          <Route element={<SupplierDetailPage />} path="/suppliers/:id" />
-          <Route element={<WarehousesPage />} path="/warehouses" />
+          <Route element={roleRestrictedPage(<DashboardPage />)} path="/dashboard" />
+          <Route element={roleRestrictedPage(<CategoriesPage />)} path="/categories" />
+          <Route element={roleRestrictedPage(<CountriesPage />)} path="/countries" />
+          <Route element={roleRestrictedPage(<CurrenciesPage />)} path="/currencies" />
+          <Route element={roleRestrictedPage(<CustomersPage />)} path="/customers" />
+          <Route element={roleRestrictedPage(<UnitsPage />)} path="/units" />
+          <Route element={roleRestrictedPage(<ManufacturersPage />)} path="/manufacturers" />
+          <Route element={roleRestrictedPage(<BrandsPage />)} path="/brands" />
+          <Route element={roleRestrictedPage(<ProductsPage />, true)} path="/products" />
+          <Route element={roleRestrictedPage(<SuppliersPage />)} path="/suppliers" />
+          <Route element={roleRestrictedPage(<SupplierDetailPage />)} path="/suppliers/:id" />
+          <Route element={roleRestrictedPage(<WarehousesPage />)} path="/warehouses" />
+          <Route element={<Navigate replace to={defaultPath} />} path="/admin" />
           <Route
-            element={user.roles.includes('Admin')
-              ? <AdminManagementPage user={user} />
-              : <Navigate replace to={defaultPath} />}
-            path="/admin"
+            element={isSystemAdmin ? <AdminManagementPage user={user} /> : <Navigate replace to={defaultPath} />}
+            path="/system-admin"
           />
-          <Route element={<RequestsPage user={user} />} path="/requests/:id?" />
-          <Route element={<ReceivingPage />} path="/receiving" />
-          <Route element={<InventoryPage />} path="/inventory" />
-          <Route element={<OutboundPage />} path="/outbound" />
-          <Route element={<ExternalDispatchPage user={user} />} path="/external-dispatches" />
-          <Route element={<ReportsPage />} path="/reports" />
+          <Route element={roleRestrictedPage(<RequestsPage user={user} />)} path="/requests/:id?" />
+          <Route element={roleRestrictedPage(<ReceivingPage />, true)} path="/receiving" />
+          <Route element={roleRestrictedPage(<InventoryPage />)} path="/inventory" />
+          <Route element={roleRestrictedPage(<OutboundPage />, true)} path="/outbound" />
+          <Route element={roleRestrictedPage(<ExternalDispatchPage user={user} />)} path="/external-dispatches" />
+          <Route element={roleRestrictedPage(<ReportsPage />)} path="/reports" />
           <Route element={<Navigate replace to="/" />} path="*" />
         </Route>
       </Routes>

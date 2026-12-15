@@ -20,7 +20,7 @@ public sealed class WarehousesController(CommercialWmsDbContext dbContext) : Con
         CancellationToken cancellationToken)
     {
         var warehouses = dbContext.Warehouses.AsNoTracking();
-        if (!User.IsInRole(SystemRoles.Admin))
+        if (!User.IsInRole(SystemRoles.Admin) && !User.IsInRole(SystemRoles.SystemAdmin))
         {
             var warehouseIds = GetWarehouseScopeIds();
             warehouses = warehouses.Where(warehouse => warehouseIds.Contains(warehouse.WarehouseId));
@@ -56,7 +56,7 @@ public sealed class WarehousesController(CommercialWmsDbContext dbContext) : Con
         int id,
         CancellationToken cancellationToken)
     {
-        var isAdmin = User.IsInRole(SystemRoles.Admin);
+        var isAdmin = User.IsInRole(SystemRoles.Admin) || User.IsInRole(SystemRoles.SystemAdmin);
         var scopedWarehouseIds = isAdmin ? Array.Empty<int>() : GetWarehouseScopeIds();
         var warehouse = await dbContext.Warehouses
             .AsNoTracking()
@@ -75,7 +75,7 @@ public sealed class WarehousesController(CommercialWmsDbContext dbContext) : Con
         int id,
         CancellationToken cancellationToken)
     {
-        var isAdmin = User.IsInRole(SystemRoles.Admin);
+        var isAdmin = User.IsInRole(SystemRoles.Admin) || User.IsInRole(SystemRoles.SystemAdmin);
         var scopedWarehouseIds = isAdmin ? Array.Empty<int>() : GetWarehouseScopeIds();
         var warehouse = await dbContext.Warehouses
             .AsNoTracking()
@@ -157,7 +157,7 @@ public sealed class WarehousesController(CommercialWmsDbContext dbContext) : Con
     }
 
     [HttpPost]
-    [Authorize(Roles = SystemRoles.Admin)]
+    [Authorize(Roles = SystemRoles.SystemAdmin)]
     [ProducesResponseType(typeof(WarehouseResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<WarehouseResponse>> CreateWarehouse(
@@ -200,7 +200,7 @@ public sealed class WarehousesController(CommercialWmsDbContext dbContext) : Con
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Roles = SystemRoles.Admin)]
+    [Authorize(Roles = SystemRoles.SystemAdmin)]
     [ProducesResponseType(typeof(WarehouseResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -245,7 +245,7 @@ public sealed class WarehousesController(CommercialWmsDbContext dbContext) : Con
     }
 
     [HttpDelete("{id:int}")]
-    [Authorize(Roles = SystemRoles.Admin)]
+    [Authorize(Roles = SystemRoles.SystemAdmin)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]

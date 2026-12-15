@@ -33,6 +33,7 @@ interface LoginPageProps {
 }
 
 const quickLoginRoles = [
+  { label: 'VanCoAdmin', accountLabel: 'VanCoAdmin' },
   { label: 'Admin', accountLabel: 'Quản trị viên' },
   { label: 'Manager', accountLabel: 'Quản lý kho Đồng Nai' },
   { label: 'Staff', accountLabel: 'Nhân viên kho' },

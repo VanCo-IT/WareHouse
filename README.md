@@ -49,9 +49,22 @@ dotnet user-secrets set "Authentication:Jwt:SigningKey" $jwtSigningKey --project
 dotnet user-secrets set "Authentication:BootstrapKey" $bootstrapKey --project CommercialWms.Api
 ```
 
-The API requires the JWT signing key at startup. The bootstrap key is optional after provisioning; if configured, it must contain at least 32 UTF-8 bytes. Apply the reviewed P1 Identity/warehouse migration manually before account bootstrap; the API does not apply migrations. Then use **Khởi tạo Admin lần đầu** on the login screen with the bootstrap key and a unique username/email plus a strong password. The endpoint only succeeds while no user is assigned the Admin role. Remove the bootstrap secret after success with `dotnet user-secrets remove "Authentication:BootstrapKey" --project CommercialWms.Api`; the endpoint then remains disabled. No default administrator password or credential is stored in source control.
+The API requires the JWT signing key at startup. The legacy bootstrap key is optional after provisioning; if configured, it must contain at least 32 UTF-8 bytes. The one-time **Khởi tạo Admin lần đầu** flow creates the legacy `Admin` role, not `SystemAdmin`; do not use the reserved username `VanCoAdmin`. Apply the reviewed P1 Identity/warehouse migration manually before bootstrap. The endpoint only succeeds while no user is assigned the `Admin` role. Remove the bootstrap secret after use with `dotnet user-secrets remove "Authentication:BootstrapKey" --project CommercialWms.Api`. No default administrator password or credential is stored in source control.
 
-Administrators created this way can create employee-linked accounts from the Admin page. Identity hashes passwords; it never stores the supplied password as plaintext. Sign-in accepts either username or email. Wrong username and wrong password intentionally share one response to avoid account enumeration; disabled and locked accounts return distinct errors. Access tokens expire after 60 minutes and are kept in the current browser tab's session storage. The API revalidates the user, role and active warehouse assignments on authenticated requests. Warehouse assignments and hierarchy changes are recorded in the existing `AuditLogs` table.
+`VanCoAdmin` is provisioned separately as the single `SystemAdmin`. This explicit command requires the reviewed P1 migration to already be applied, Development environment, the configured SQL Server `localhost\SQL2022` / `WareHouse` target, and a password kept outside Git:
+
+```powershell
+dotnet user-secrets set "Authentication:SystemAdmin:Password" "<strong-unique-password>" --project CommercialWms.Api
+dotnet run --project .\CommercialWms.Api\CommercialWms.Api.csproj -- --provision-system-admin --confirm-system-admin-database WareHouse
+```
+
+The command is idempotent for the correctly configured account, refuses conflicting or duplicate SystemAdmin identities, and does not apply migrations. It creates the `SystemAdmin` and `VanCoTester` role rows as needed and writes an audit event. It does not assign the legacy warehouse `Admin` role to `VanCoAdmin`. Keep the initial password private and change it through an approved out-of-band process; the current user schema has no forced-first-login-password-change flag.
+
+Only the SystemAdmin area can manage accounts, assign roles, link employees, manage warehouse assignments, and view audit history. New role assignments are constrained by the API; `VanCoTester` must be the account's only system role. Warehouse `Manager`/`Staff` authority comes from active warehouse assignments, not from `SystemAdmin`. `VanCoAdmin` is reserved and cannot be created, modified, deactivated, or role-edited through normal user-management endpoints. SystemAdmin API access is path-restricted; tester accounts are limited to Products, Receiving, and Outbound API paths.
+
+In Development, when `DemoLogin:Enabled` is true and `Authentication:SystemAdmin:Password` is configured, the existing Quick Login list includes `VanCoAdmin`. It fills the ordinary username/password form and authenticates through `/api/auth/login`; the API only returns configured credentials from the no-store demo endpoint in Development. Provision the account first with the explicit SystemAdmin command above. It is not created by enabling Quick Login or by starting the API.
+
+Identity hashes passwords; it never stores the supplied password as plaintext. Sign-in accepts either username or email. Wrong username and wrong password intentionally share one response to avoid account enumeration; disabled and locked accounts return distinct errors. Successful sign-ins and administrative account/role actions are recorded in the existing `AuditLogs` table. Access tokens expire after 60 minutes and are kept in the current browser tab's session storage. The API revalidates the user, role and active warehouse assignments on authenticated requests.
 
 After the reviewed migration has been applied by an authorized operator and the API is configured for the intended `WareHouse` instance, test login without printing the token:
 
@@ -71,7 +84,7 @@ try {
 
 ### Development quick login
 
-Quick Login is available only in the `Development` environment when `DemoLogin:Enabled` is `true`. The four demo usernames and passwords must be supplied using .NET User Secrets; no demo passwords are committed to the repository or frontend. The login page only fills the regular login form and still authenticates through `/api/auth/login`.
+Quick Login is available only in the `Development` environment when `DemoLogin:Enabled` is `true`. The four warehouse/demo usernames and passwords must be supplied using .NET User Secrets; VanCoAdmin uses its `Authentication:SystemAdmin:Password` provisioning secret. No passwords are committed to the repository or frontend. The login page only fills the regular login form and still authenticates through `/api/auth/login`.
 
 ```powershell
 dotnet user-secrets set "DemoLogin:Enabled" "true" --project CommercialWms.Api

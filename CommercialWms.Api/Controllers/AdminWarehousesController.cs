@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CommercialWms.Api.Controllers;
 
 [ApiController]
-[Authorize(Roles = SystemRoles.Admin)]
+[Authorize(Roles = SystemRoles.SystemAdmin)]
 [Route("api/admin/warehouses")]
 public sealed class AdminWarehousesController(CommercialWmsDbContext dbContext) : ControllerBase
 {

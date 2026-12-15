@@ -135,6 +135,13 @@ textarea:focus-visible {
   overflow: auto;
 }
 
+.nav-item-wrapper {
+  display: flex;
+  width: 100%;
+  flex: 0 0 auto;
+  flex-direction: column;
+}
+
 .nav-link {
   display: flex;
   min-height: 42px;
@@ -147,6 +154,8 @@ textarea:focus-visible {
   font-size: 13px;
   font-weight: 500;
   transition: background 140ms ease, color 140ms ease;
+  touch-action: manipulation;
+  user-select: none;
 }
 
 .nav-link:hover {
@@ -181,6 +190,42 @@ textarea:focus-visible {
 .nav-link-label {
   min-width: 0;
   flex: 1;
+}
+
+.nav-pin-indicator {
+  color: #f3cf75;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.nav-pin-action {
+  min-height: 34px;
+  margin: 3px 4px 5px;
+  padding: 6px 10px;
+  border: 1px solid rgb(104 171 255 / 28%);
+  border-radius: 7px;
+  color: #dceaff;
+  background: rgb(52 126 213 / 20%);
+  font-size: 11px;
+  font-weight: 650;
+  text-align: left;
+}
+
+.nav-pin-action:hover {
+  background: rgb(52 126 213 / 34%);
+}
+
+.nav-pin-error {
+  margin: 4px 8px;
+  color: #ffb7ae;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.pin-confirmation-message {
+  margin: 0 0 18px;
+  color: var(--ink);
+  font-size: 14px;
 }
 
 .nav-status {
@@ -382,6 +427,10 @@ textarea:focus-visible {
     min-height: 36px;
     flex: 0 0 auto;
     padding: 6px 9px;
+  }
+
+  .nav-item-wrapper {
+    width: auto;
     font-size: 11px;
   }
 

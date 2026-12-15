@@ -13,8 +13,15 @@ public sealed record AdminUserCreateRequest
     [Required, StringLength(128, MinimumLength = 12)]
     public string Password { get; init; } = string.Empty;
 
-    [RegularExpression("^(|AreaManager|Accounting)$")]
+    [RegularExpression("^(|AreaManager|Accounting|VanCoTester)$")]
     public string SystemRole { get; init; } = string.Empty;
+}
+
+public sealed record AdminUserRoleOption(string Name, string Description, bool Assignable);
+
+public sealed record AdminUserRolesUpdateRequest
+{
+    public string[] SystemRoles { get; init; } = [];
 }
 
 public sealed record AdminUserResponse(

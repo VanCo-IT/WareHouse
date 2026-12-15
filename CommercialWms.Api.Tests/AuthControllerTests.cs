@@ -174,6 +174,17 @@ public sealed class AuthControllerTests
     public async Task BootstrapAdmin_RequiresConfiguredSecretAndCanOnlySucceedOnce()
     {
         using var harness = await CreateAuthHarnessAsync();
+        var reservedIdentity = await harness.Controller.BootstrapAdmin(
+            new BootstrapAdminRequest
+            {
+                BootstrapKey = harness.BootstrapKey,
+                UserName = "vancoadmin",
+                Password = "Secure!Password123"
+            },
+            CancellationToken.None);
+        Assert.IsType<ConflictObjectResult>(reservedIdentity.Result);
+        Assert.Empty(harness.DbContext.Users);
+
         var invalidKey = await harness.Controller.BootstrapAdmin(
             new BootstrapAdminRequest
             {
@@ -198,9 +209,79 @@ public sealed class AuthControllerTests
         var administrator = Assert.Single(harness.DbContext.Users);
         Assert.NotEqual(request.Password, administrator.PasswordHash);
         Assert.True(administrator.LockoutEnabled);
+        Assert.Contains(harness.DbContext.AuditLogs, log => log.ActionName == "Bootstrap");
         var repeated = await harness.Controller.BootstrapAdmin(request, CancellationToken.None);
         Assert.IsType<ConflictObjectResult>(repeated.Result);
         Assert.Single(harness.DbContext.Users);
+    }
+
+    [Theory]
+    [InlineData("VanCoAdmin", null)]
+    [InlineData("another-admin", SystemRoles.SystemAdmin)]
+    public async Task Login_RejectsInvalidSystemAdminIdentity(string userName, string? systemRole)
+    {
+        using var harness = await CreateAuthHarnessAsync();
+        if (systemRole is not null)
+        {
+            var roleManager = harness.Provider.GetRequiredService<RoleManager<IdentityRole<int>>>();
+            var roleResult = await roleManager.CreateAsync(new IdentityRole<int>(systemRole));
+            Assert.True(roleResult.Succeeded, string.Join(" ", roleResult.Errors.Select(error => error.Description)));
+        }
+
+        var user = new ApplicationUser
+        {
+            UserName = userName,
+            Email = $"{userName}@example.test",
+            IsActive = true
+        };
+        var userResult = await harness.UserManager.CreateAsync(user, "Secure!Password123");
+        Assert.True(userResult.Succeeded, string.Join(" ", userResult.Errors.Select(error => error.Description)));
+        if (systemRole is not null)
+        {
+            var roleAssignment = await harness.UserManager.AddToRoleAsync(user, systemRole);
+            Assert.True(roleAssignment.Succeeded, string.Join(" ", roleAssignment.Errors.Select(error => error.Description)));
+        }
+
+        var response = await harness.Controller.Login(
+            new LoginRequest { UserName = userName, Password = "Secure!Password123" },
+            CancellationToken.None);
+
+        Assert.Equal(
+            StatusCodes.Status403Forbidden,
+            Assert.IsType<ObjectResult>(response.Result).StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_AllowsVanCoAdminWithOnlySystemAdminRole()
+    {
+        using var harness = await CreateAuthHarnessAsync();
+        var roleManager = harness.Provider.GetRequiredService<RoleManager<IdentityRole<int>>>();
+        var roleResult = await roleManager.CreateAsync(new IdentityRole<int>(SystemRoles.SystemAdmin));
+        Assert.True(roleResult.Succeeded, string.Join(" ", roleResult.Errors.Select(error => error.Description)));
+        var user = new ApplicationUser
+        {
+            UserName = "VanCoAdmin",
+            Email = "vancoadmin@example.test",
+            IsActive = true
+        };
+        var userResult = await harness.UserManager.CreateAsync(user, "Secure!Password123");
+        Assert.True(userResult.Succeeded, string.Join(" ", userResult.Errors.Select(error => error.Description)));
+        var roleAssignment = await harness.UserManager.AddToRoleAsync(user, SystemRoles.SystemAdmin);
+        Assert.True(roleAssignment.Succeeded, string.Join(" ", roleAssignment.Errors.Select(error => error.Description)));
+
+        var response = await harness.Controller.Login(
+            new LoginRequest { UserName = "VanCoAdmin", Password = "Secure!Password123" },
+            CancellationToken.None);
+
+        var login = Assert.IsType<LoginResponse>(
+            Assert.IsType<OkObjectResult>(response.Result).Value);
+        Assert.Equal(new[] { SystemRoles.SystemAdmin }, login.User.Roles);
+        var token = new JwtSecurityTokenHandler().ReadJwtToken(login.AccessToken);
+        var roleClaims = token.Claims
+            .Where(claim => claim.Type is "role" or ClaimTypes.Role)
+            .Select(claim => claim.Value)
+            .ToArray();
+        Assert.Equal(new[] { SystemRoles.SystemAdmin }, roleClaims);
     }
 
     [Fact]
@@ -405,19 +486,28 @@ public sealed class AuthControllerTests
     {
         var definitions = new[]
         {
+            ("SystemAdmin", "VanCoAdmin"),
             ("Administrator", "Quản trị viên"),
             ("DongNaiManager", "Quản lý kho Đồng Nai"),
             ("QualityControl", "Kiểm soát chất lượng"),
             ("WarehouseStaff", "Nhân viên kho")
         };
-        var expectedAccounts = definitions.Select(definition => (
+        var expectedAccounts = definitions.Select((definition, index) => (
             Label: definition.Item2,
-            UserName: $"demo-{definition.Item1.ToLowerInvariant()}-{Guid.NewGuid():N}@example.test",
+            UserName: index == 0
+                ? "VanCoAdmin"
+                : $"demo-{definition.Item1.ToLowerInvariant()}-{Guid.NewGuid():N}@example.test",
             Password: $"Dm{Guid.NewGuid():N}9!"))
             .ToArray();
         var settings = new Dictionary<string, string?> { ["DemoLogin:Enabled"] = "true" };
+        settings["Authentication:SystemAdmin:Password"] = expectedAccounts[0].Password;
         for (var index = 0; index < definitions.Length; index++)
         {
+            if (definitions[index].Item1 == "SystemAdmin")
+            {
+                continue;
+            }
+
             var key = definitions[index].Item1;
             settings[$"DemoLogin:Accounts:{key}:UserName"] = expectedAccounts[index].UserName;
             settings[$"DemoLogin:Accounts:{key}:Password"] = expectedAccounts[index].Password;
@@ -506,6 +596,7 @@ public sealed class AuthControllerTests
         string signingKey,
         string bootstrapKey) : IDisposable
     {
+        public ServiceProvider Provider { get; } = provider;
         public CommercialWmsDbContext DbContext { get; } = dbContext;
         public UserManager<ApplicationUser> UserManager { get; } = userManager;
         public AuthController Controller { get; } = controller;
@@ -514,7 +605,7 @@ public sealed class AuthControllerTests
 
         public void Dispose()
         {
-            provider.Dispose();
+            Provider.Dispose();
         }
     }
 

@@ -1,5 +1,6 @@
 using CommercialWms.Api.Data;
 using CommercialWms.Api.Entities;
+using CommercialWms.Api.Middleware;
 using CommercialWms.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -12,7 +13,9 @@ using System.Text;
 
 var applicationArguments = new List<string>();
 var provisionDemoLogins = false;
+var provisionSystemAdmin = false;
 string? confirmedDatabase = null;
+string? confirmedSystemAdminDatabase = null;
 for (var index = 0; index < args.Length; index++)
 {
     if (args[index] == "--provision-demo-logins")
@@ -38,6 +41,29 @@ for (var index = 0; index < args.Length; index++)
         continue;
     }
 
+    if (args[index] == "--provision-system-admin")
+    {
+        if (provisionSystemAdmin)
+        {
+            throw new ArgumentException("The SystemAdmin provision command may only be specified once.");
+        }
+
+        provisionSystemAdmin = true;
+        continue;
+    }
+
+    if (args[index] == "--confirm-system-admin-database")
+    {
+        if (confirmedSystemAdminDatabase is not null || index + 1 >= args.Length)
+        {
+            throw new ArgumentException(
+                "Specify --confirm-system-admin-database WareHouse exactly once with the SystemAdmin provision command.");
+        }
+
+        confirmedSystemAdminDatabase = args[++index];
+        continue;
+    }
+
     applicationArguments.Add(args[index]);
 }
 
@@ -50,6 +76,19 @@ if (provisionDemoLogins && !string.Equals(confirmedDatabase, "WareHouse", String
 {
     throw new ArgumentException(
         "Provisioning requires the explicit confirmation --confirm-demo-database WareHouse.");
+}
+if (confirmedSystemAdminDatabase is not null && !provisionSystemAdmin)
+{
+    throw new ArgumentException("--confirm-system-admin-database requires --provision-system-admin.");
+}
+if (provisionSystemAdmin && !string.Equals(confirmedSystemAdminDatabase, "WareHouse", StringComparison.Ordinal))
+{
+    throw new ArgumentException(
+        "SystemAdmin provisioning requires the explicit confirmation --confirm-system-admin-database WareHouse.");
+}
+if (provisionDemoLogins && provisionSystemAdmin)
+{
+    throw new ArgumentException("Demo-login and SystemAdmin provisioning cannot be combined.");
 }
 
 var builder = WebApplication.CreateBuilder(applicationArguments.ToArray());
@@ -66,7 +105,6 @@ if (provisionDemoLogins)
     {
         throw new InvalidOperationException("Demo accounts can only be provisioned in Development.");
     }
-
     var sqlConnection = new SqlConnectionStringBuilder(connectionString);
     if (!string.Equals(sqlConnection.DataSource, @"localhost\SQL2022", StringComparison.OrdinalIgnoreCase)
         || !string.Equals(sqlConnection.InitialCatalog, "WareHouse", StringComparison.OrdinalIgnoreCase))
@@ -76,6 +114,23 @@ if (provisionDemoLogins)
     }
 
     Console.WriteLine("Confirmed demo-login provisioning target: SQL Server localhost\\SQL2022, database WareHouse.");
+}
+if (provisionSystemAdmin)
+{
+    if (!builder.Environment.IsDevelopment())
+    {
+        throw new InvalidOperationException("SystemAdmin provisioning is restricted to Development.");
+    }
+
+    var sqlConnection = new SqlConnectionStringBuilder(connectionString);
+    if (!string.Equals(sqlConnection.DataSource, @"localhost\SQL2022", StringComparison.OrdinalIgnoreCase)
+        || !string.Equals(sqlConnection.InitialCatalog, "WareHouse", StringComparison.OrdinalIgnoreCase))
+    {
+        throw new InvalidOperationException(
+            "SystemAdmin provisioning is restricted to SQL Server localhost\\SQL2022, database WareHouse.");
+    }
+
+    Console.WriteLine("Confirmed SystemAdmin provisioning target: SQL Server localhost\\SQL2022, database WareHouse.");
 }
 
 var jwtSigningKey = builder.Configuration["Authentication:Jwt:SigningKey"];
@@ -178,7 +233,42 @@ builder.Services
                 {
                     identity.RemoveClaim(roleClaim);
                 }
-                foreach (var role in await userManager.GetRolesAsync(user))
+                var roles = await userManager.GetRolesAsync(user);
+                if (roles.Contains(SystemRoles.VanCoTester, StringComparer.Ordinal) && roles.Count != 1)
+                {
+                    context.Fail("The VanCoTester role must not be combined with any other system role.");
+                    return;
+                }
+                if (string.Equals(user.UserName, "VanCoAdmin", StringComparison.OrdinalIgnoreCase)
+                    && (roles.Count != 1 || !roles.Contains(SystemRoles.SystemAdmin, StringComparer.Ordinal)))
+                {
+                    context.Fail("The VanCoAdmin identity must have only the SystemAdmin role.");
+                    return;
+                }
+                if (roles.Contains(SystemRoles.SystemAdmin, StringComparer.Ordinal))
+                {
+                    if (!string.Equals(user.UserName, "VanCoAdmin", StringComparison.Ordinal)
+                        || roles.Count != 1)
+                    {
+                        context.Fail("The SystemAdmin identity is reserved for the single VanCoAdmin account.");
+                        return;
+                    }
+
+                    var assignedSystemAdmins = await (
+                        from userRole in dbContext.UserRoles.AsNoTracking()
+                        join role in dbContext.Roles.AsNoTracking()
+                            on userRole.RoleId equals role.Id
+                        where role.Name == SystemRoles.SystemAdmin
+                        select userRole.UserId)
+                        .ToListAsync(context.HttpContext.RequestAborted);
+                    if (assignedSystemAdmins.Count != 1 || assignedSystemAdmins[0] != user.Id)
+                    {
+                        context.Fail("The SystemAdmin role is assigned to an unexpected number of accounts.");
+                        return;
+                    }
+                }
+
+                foreach (var role in roles)
                 {
                     identity.AddClaim(new Claim(ClaimTypes.Role, role));
                 }
@@ -230,6 +320,7 @@ builder.Services.AddScoped<IReportsService, ReportsService>();
 builder.Services.AddScoped<IRequestsService, RequestsService>();
 builder.Services.AddScoped<WarehouseScopeAuthorizationService>();
 builder.Services.AddScoped<DemoLoginService>();
+builder.Services.AddScoped<SystemAdminProvisioningService>();
 
 var app = builder.Build();
 
@@ -242,6 +333,15 @@ if (provisionDemoLogins)
     Console.WriteLine("Demo login accounts provisioned successfully. Passwords are stored as Identity hashes.");
     return;
 }
+if (provisionSystemAdmin)
+{
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider
+        .GetRequiredService<SystemAdminProvisioningService>()
+        .ProvisionAsync(CancellationToken.None);
+    Console.WriteLine("SystemAdmin provisioning validated/completed; no other roles were assigned.");
+    return;
+}
 
 if (app.Environment.IsDevelopment())
 {
@@ -251,6 +351,7 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 
 app.UseAuthentication();
+app.UseMiddleware<ApiRoleBoundaryMiddleware>();
 app.UseAuthorization();
 
 app.MapControllers();
