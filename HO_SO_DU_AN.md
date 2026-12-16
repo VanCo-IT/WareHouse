@@ -428,6 +428,6 @@ Mọi migration khác phải được phân loại bằng `__EFMigrationsHistory
 
 ## T. 2026-12-15 — Tinh chỉnh màu Receiving
 
-- Bổ sung màu route-scoped cho sidebar/header Receiving, nút chính/phụ, filter/search, tabs, KPI, workflow, bảng và nhóm chi tiết/QC; nền phụ dùng các sắc xanh-xám nhạt.
+- Màu nội dung Receiving được giới hạn trong `.receiving-page`: nút chính/phụ, filter/search, tabs, KPI, workflow, bảng và nhóm chi tiết/QC; nền phụ dùng các sắc xanh-xám nhạt.
 - Badge phản ánh trạng thái thật: success cho Accepted/Approved/Pass, warning cho Submitted/partial/Pending, progress cho Checking, danger cho Rejected/Failed/Cancelled và neutral cho Draft/NotApplicable.
-- Chỉ đổi màu; giữ nguyên kích thước, bố cục, API, thao tác và nghiệp vụ. CSS route scope không ảnh hưởng trang khác.
+- Quy tắc đổi màu Sidebar/Header theo route Receiving đã được gỡ để khôi phục giao diện chung ban đầu. Chỉ đổi màu; giữ nguyên kích thước, bố cục, API, thao tác và nghiệp vụ.

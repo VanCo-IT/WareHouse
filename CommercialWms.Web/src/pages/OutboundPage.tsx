@@ -74,8 +74,21 @@ function statusText(status: string) {
     Picking: 'Đang soạn hàng',
     Shipped: 'Đã xuất kho',
     Failed: 'Giao thất bại',
+    Pending: 'Chờ kiểm tra',
+    Pass: 'Đạt',
+    Fail: 'Không đạt',
+    NotApplicable: 'Không áp dụng',
   }
   return labels[status] ?? status
+}
+
+function statusTone(status: string) {
+  if (['Delivered', 'Pass', 'Passed'].includes(status)) return 'success'
+  if (['PartiallyDelivered', 'Pending'].includes(status)) return 'warning'
+  if (['Approved', 'Confirmed', 'Picking'].includes(status)) return 'progress'
+  if (['Shipped'].includes(status)) return 'info'
+  if (['Cancelled', 'Failed', 'Fail', 'Rejected'].includes(status)) return 'danger'
+  return 'neutral'
 }
 
 function CreateOrderDialog({
@@ -567,7 +580,8 @@ function OrderDialog({
         </form>
       ) : (
         <div className="form-stack">
-          <div className="receiving-order-summary">
+          <div className="receiving-order-summary outbound-order-summary">
+            <span>Trạng thái</span><strong><span className={`receiving-status outbound-status--${statusTone(order.status)}`}>{statusText(order.status)}</span></strong>
             <span>Ngày tạo</span><strong>{new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' }).format(new Date(order.orderDate))}</strong>
             <span>Tiền tệ / tỷ giá</span><strong>{order.currencyCode} / {order.exchangeRate}</strong>
             {order.note ? <><span>Ghi chú</span><strong>{order.note}</strong></> : null}
@@ -592,7 +606,8 @@ function OrderDialog({
           {order.deliveries.length === 0 ? <p>Chưa có phiếu xuất.</p> : order.deliveries.map(delivery => (
             <div className="receiving-order-summary" key={delivery.deliveryId}>
               <strong>{delivery.deliveryNumber}</strong>
-              <span>{delivery.warehouseCode} · {statusText(delivery.status)}</span>
+              <span>{delivery.warehouseCode}</span>
+              <span className={`receiving-status outbound-status--${statusTone(delivery.status)}`}>{statusText(delivery.status)}</span>
               <button className="btn btn-link btn-small" onClick={() => onOpenDelivery(delivery.deliveryId)} type="button">Mở phiếu</button>
             </div>
           ))}
@@ -703,10 +718,10 @@ function DeliveryDialog({
       {error ? <ErrorBanner message={error} /> : null}
       {deliveryQuery.loading || !delivery ? <p>Đang tải phiếu xuất…</p> : (
         <div className="form-stack">
-          <div className="receiving-order-summary">
+          <div className="receiving-order-summary outbound-order-summary">
             <span>Khách hàng</span><strong>{delivery.customerName}</strong>
             <span>Kho</span><strong>{delivery.warehouseCode} — {delivery.warehouseName}</strong>
-            <span>Trạng thái</span><strong>{statusText(delivery.status)}</strong>
+            <span>Trạng thái</span><strong><span className={`receiving-status outbound-status--${statusTone(delivery.status)}`}>{statusText(delivery.status)}</span></strong>
             {delivery.shippedAt ? <><span>Thời gian xuất</span><strong>{new Date(delivery.shippedAt).toLocaleString('vi-VN')}</strong></> : null}
           </div>
           <div className="table-scroll">
@@ -730,11 +745,18 @@ function DeliveryDialog({
             <h3>Kiểm tra chất lượng xuất</h3>
             {delivery.inspectionHistory.length === 0 ? <p>Chưa có kết quả QC.</p> : delivery.inspectionHistory.map(inspection => (
               <div className="receiving-inspection-record" key={inspection.deliveryQualityInspectionId}>
-                <p>{inspection.inspectionNumber} · {statusText(inspection.result)} · {new Date(inspection.inspectedAt).toLocaleString('vi-VN')}</p>
+                <p>
+                  <strong>{inspection.inspectionNumber}</strong>
+                  {' · '}
+                  <span className={`receiving-status outbound-status--${statusTone(inspection.result)}`}>{statusText(inspection.result)}</span>
+                  {' · '}{new Date(inspection.inspectedAt).toLocaleString('vi-VN')}
+                </p>
                 <ul>
                   {inspection.checks.map(check => (
                     <li key={check.deliveryQualityInspectionDetailId}>
-                      {check.checkName}: {statusText(check.result)}{check.note ? ` — ${check.note}` : ''}
+                      {check.checkName}:{' '}
+                      <span className={`receiving-status outbound-status--${statusTone(check.result)}`}>{statusText(check.result)}</span>
+                      {check.note ? ` — ${check.note}` : ''}
                     </li>
                   ))}
                 </ul>
@@ -958,14 +980,14 @@ function OutboundPage() {
   const pageCount = Math.max(1, Math.ceil(totalCount / 25))
   const outboundKpis = tab === 'orders'
     ? [
-      { label: 'Đơn trong trang', value: orders.length, hint: 'Trang hiện tại' },
-      { label: 'Tổng đơn bán', value: ordersQuery.data?.totalCount ?? null, hint: 'Theo API phân trang' },
-      { label: 'Dòng hàng', value: orders.reduce((sum, order) => sum + order.lineCount, 0), hint: 'Trên trang hiện tại' },
+      { label: 'Đơn trong trang', value: orders.length, hint: 'Trang hiện tại', icon: 'request' as const, tone: 'blue' },
+      { label: 'Tổng đơn bán', value: ordersQuery.data?.totalCount ?? null, hint: 'Theo API phân trang', icon: 'outbound' as const, tone: 'navy' },
+      { label: 'Dòng hàng', value: orders.reduce((sum, order) => sum + order.lineCount, 0), hint: 'Trên trang hiện tại', icon: 'product' as const, tone: 'teal' },
     ]
     : [
-      { label: 'Phiếu trong trang', value: deliveries.length, hint: 'Trang hiện tại' },
-      { label: 'Tổng phiếu xuất', value: deliveriesQuery.data?.totalCount ?? null, hint: 'Theo API phân trang' },
-      { label: 'Dòng hàng', value: deliveries.reduce((sum, delivery) => sum + delivery.lineCount, 0), hint: 'Trên trang hiện tại' },
+      { label: 'Phiếu trong trang', value: deliveries.length, hint: 'Trang hiện tại', icon: 'outbound' as const, tone: 'blue' },
+      { label: 'Tổng phiếu xuất', value: deliveriesQuery.data?.totalCount ?? null, hint: 'Theo API phân trang', icon: 'inventory' as const, tone: 'navy' },
+      { label: 'Dòng hàng', value: deliveries.reduce((sum, delivery) => sum + delivery.lineCount, 0), hint: 'Trên trang hiện tại', icon: 'product' as const, tone: 'teal' },
     ]
 
   const orderColumns = useMemo(() => [
@@ -973,17 +995,18 @@ function OutboundPage() {
     { key: 'date', title: 'Ngày tạo', render: (row: OutboundOrderListItemResponse) => new Date(row.orderDate).toLocaleDateString('vi-VN') },
     { key: 'lines', title: 'Dòng hàng', align: 'right' as const, render: (row: OutboundOrderListItemResponse) => row.lineCount },
     { key: 'deliveries', title: 'Phiếu xuất', align: 'right' as const, render: (row: OutboundOrderListItemResponse) => row.deliveryCount },
-    { key: 'status', title: 'Trạng thái', render: (row: OutboundOrderListItemResponse) => <span className="receiving-status">{statusText(row.status)}</span> },
-    { key: 'actions', title: '', align: 'right' as const, render: (row: OutboundOrderListItemResponse) => <button className="btn btn-link btn-small" onClick={() => setOrderId(row.salesOrderId)} type="button">Chi tiết</button> },
+    { key: 'status', title: 'Trạng thái', render: (row: OutboundOrderListItemResponse) => <span className={`receiving-status outbound-status--${statusTone(row.status)}`}>{statusText(row.status)}</span> },
+    { key: 'actions', title: '', align: 'right' as const, render: (row: OutboundOrderListItemResponse) => <button className="btn btn-small btn-primary outbound-row-action" onClick={() => setOrderId(row.salesOrderId)} type="button">Chi tiết</button> },
   ], [])
   const deliveryColumns = useMemo(() => [
     { key: 'delivery', title: 'Phiếu xuất', render: (row: OutboundDeliveryListItemResponse) => <span className="table-main-cell"><strong>{row.deliveryNumber}</strong><small>{row.warehouseCode} — {row.warehouseName}</small></span> },
     { key: 'planned', title: 'Ngày dự kiến', render: (row: OutboundDeliveryListItemResponse) => row.plannedAt ? new Date(row.plannedAt).toLocaleDateString('vi-VN') : '—' },
     { key: 'lines', title: 'Dòng hàng', align: 'right' as const, render: (row: OutboundDeliveryListItemResponse) => row.lineCount },
-    { key: 'status', title: 'Trạng thái', render: (row: OutboundDeliveryListItemResponse) => <span className="receiving-status">{statusText(row.status)}</span> },
-    { key: 'actions', title: '', align: 'right' as const, render: (row: OutboundDeliveryListItemResponse) => <button className="btn btn-link btn-small" onClick={() => setDeliveryId(row.deliveryId)} type="button">Chi tiết</button> },
+    { key: 'status', title: 'Trạng thái', render: (row: OutboundDeliveryListItemResponse) => <span className={`receiving-status outbound-status--${statusTone(row.status)}`}>{statusText(row.status)}</span> },
+    { key: 'actions', title: '', align: 'right' as const, render: (row: OutboundDeliveryListItemResponse) => <button className="btn btn-small btn-primary outbound-row-action" onClick={() => setDeliveryId(row.deliveryId)} type="button">Chi tiết</button> },
   ], [])
   const listError = tab === 'orders' ? ordersQuery.error : deliveriesQuery.error
+  const listLoading = tab === 'orders' ? ordersQuery.loading : deliveriesQuery.loading
 
   function refresh() {
     if (tab === 'orders') ordersQuery.reload()
@@ -993,12 +1016,20 @@ function OutboundPage() {
   return (
     <div className="wms-page outbound-page">
       <PageHeading
-        action={tab === 'orders' ? (
-          <div className="row-actions">
-            <Link className="btn btn-secondary" to="/customers">Quản lý khách hàng</Link>
-            <button className="btn btn-primary" disabled={optionsQuery.loading || options.customers.length === 0} onClick={() => setCreateOpen(true)} type="button">+ Tạo đơn bán</button>
+        action={
+          <div className="outbound-header-actions">
+            <span className={`outbound-sync-pill${listError ? ' has-error' : ''}`} role="status">
+              <span />
+              {listLoading ? 'Đang đồng bộ' : listError ? 'Lỗi đồng bộ' : 'Đã đồng bộ'}
+            </span>
+            {tab === 'orders' ? (
+              <div className="row-actions">
+                <Link className="btn btn-secondary" to="/customers">Quản lý khách hàng</Link>
+                <button className="btn btn-primary" disabled={optionsQuery.loading || options.customers.length === 0} onClick={() => setCreateOpen(true)} type="button">+ Tạo đơn bán</button>
+              </div>
+            ) : null}
           </div>
-        ) : undefined}
+        }
         description="Quản lý đơn bán, giữ chỗ hàng và theo dõi quá trình xuất kho."
         eyebrow="Nghiệp vụ kho"
         title="Xuất hàng"
@@ -1012,19 +1043,21 @@ function OutboundPage() {
           </span>
         </div>
         <ol className="outbound-workflow-steps">
-          <li><span>01</span><strong>Đơn bán</strong><small>Tạo và xác nhận</small></li>
-          <li><span>02</span><strong>Soạn hàng</strong><small>Phân bổ theo lô</small></li>
-          <li><span>03</span><strong>QC &amp; thực xuất</strong><small>Ghi nhận lượng đạt</small></li>
-          <li><span>04</span><strong>Giao hàng</strong><small>Hoàn tất chứng từ</small></li>
+          <li><span>01</span><strong>Đơn bán</strong><small>Tạo đơn</small></li>
+          <li><span>02</span><strong>Duyệt</strong><small>Admin phê duyệt</small></li>
+          <li><span>03</span><strong>Giữ hàng</strong><small>Phân bổ lô/bin</small></li>
+          <li><span>04</span><strong>Lấy hàng</strong><small>Soạn phiếu xuất</small></li>
+          <li><span>05</span><strong>QC &amp; xuất</strong><small>Ghi lượng thực tế</small></li>
+          <li><span>06</span><strong>Giao hàng</strong><small>Xác nhận giao</small></li>
         </ol>
       </section>
       <section aria-label="Tóm tắt xuất hàng" className="outbound-kpi-grid">
-        {outboundKpis.map((kpi, index) => {
+        {outboundKpis.map(kpi => {
           const query = tab === 'orders' ? ordersQuery : deliveriesQuery
           const value = kpi.value === null ? '—' : kpi.value.toLocaleString('vi-VN')
           return (
-            <div className={`outbound-kpi outbound-kpi-${index + 1}`} key={kpi.label}>
-              <span>{kpi.label}</span>
+            <div className={`outbound-kpi outbound-kpi-${kpi.tone}`} key={kpi.label}>
+              <span className="outbound-kpi-label"><Icon name={kpi.icon} size={16} />{kpi.label}</span>
               <strong>{query.loading ? '…' : query.error ? '—' : value}</strong>
               <small>{query.error ? 'Không tải được dữ liệu' : kpi.hint}</small>
             </div>
@@ -1036,8 +1069,8 @@ function OutboundPage() {
       {listError ? <ErrorBanner message={listError} onRetry={refresh} /> : null}
       <section className="panel receiving-workspace">
         <div className="receiving-tabs">
-          <button className={`receiving-tab${tab === 'orders' ? ' active' : ''}`} onClick={() => { setTab('orders'); setPage(1) }} type="button">Đơn bán hàng</button>
-          <button className={`receiving-tab${tab === 'deliveries' ? ' active' : ''}`} onClick={() => { setTab('deliveries'); setPage(1) }} type="button">Lịch sử xuất hàng</button>
+          <button className={`receiving-tab${tab === 'orders' ? ' active' : ''}`} onClick={() => { setTab('orders'); setPage(1) }} type="button">Đơn bán hàng <span>{ordersQuery.data?.totalCount ?? '—'}</span></button>
+          <button className={`receiving-tab${tab === 'deliveries' ? ' active' : ''}`} onClick={() => { setTab('deliveries'); setPage(1) }} type="button">Lịch sử xuất hàng <span>{deliveriesQuery.data?.totalCount ?? '—'}</span></button>
         </div>
         <div className="table-toolbar">
           <div className="table-toolbar-copy">
@@ -1052,7 +1085,7 @@ function OutboundPage() {
             <select onChange={(event) => { setStatus(event.target.value); setPage(1) }} value={status}>
               <option value="">Tất cả trạng thái</option>
               {(tab === 'orders'
-                ? [['Draft', 'Nháp'], ['Confirmed', 'Đã duyệt'], ['PartiallyDelivered', 'Giao một phần'], ['Delivered', 'Đã xuất đủ'], ['Cancelled', 'Đã hủy']]
+                ? [['Draft', 'Nháp'], ['Approved', 'Đã duyệt'], ['Confirmed', 'Đã giữ chỗ'], ['PartiallyDelivered', 'Giao một phần'], ['Delivered', 'Đã xuất đủ'], ['Cancelled', 'Đã hủy']]
                 : [['Draft', 'Nháp'], ['Picking', 'Đang soạn hàng'], ['Shipped', 'Đã xuất kho'], ['Delivered', 'Đã giao'], ['Failed', 'Giao thất bại'], ['Cancelled', 'Đã hủy']])
                 .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
