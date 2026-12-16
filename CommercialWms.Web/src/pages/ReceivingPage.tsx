@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import {
   DataTable,
   ErrorBanner,
+  Icon,
   Modal,
   NoticeBanner,
   PageHeading,
@@ -56,6 +57,14 @@ function statusText(status: string) {
     Conditional: 'Có điều kiện',
   }
   return labels[status] ?? status
+}
+
+function statusTone(status: string) {
+  if (['Accepted', 'Approved', 'Passed', 'Pass'].includes(status)) return 'success'
+  if (['PartiallyAccepted', 'Submitted', 'PartiallyReceived', 'Pending', 'Conditional'].includes(status)) return 'warning'
+  if (status === 'Checking') return 'progress'
+  if (['Rejected', 'Failed', 'Fail', 'Cancelled'].includes(status)) return 'danger'
+  return 'neutral'
 }
 
 function formatQuantity(value: number) {
@@ -628,6 +637,7 @@ function QualityInspectionDialog({
                     <td>
                       <select
                         aria-label={`Kết quả kiểm tra ${line?.sku ?? ''}`}
+                        className={`receiving-qc-select receiving-qc-select--${statusTone(check.result)}`}
                         onChange={(event) => setChecks((current) =>
                           current.map((item, itemIndex) => itemIndex === index
                             ? { ...item, result: event.target.value as SaveQualityInspectionCheckRequest['result'] }
@@ -953,42 +963,76 @@ function ReceiptDetailDialog({
 
   return (
     <>
-      <Modal description={`${receipt.receiptNumber} · Đơn mua ${receipt.poNumber}`} onClose={onClose} title="Chi tiết phiếu nhập" wide>
+      <Modal
+        className="receiving-detail-dialog"
+        description={`${receipt.receiptNumber} · Đơn mua ${receipt.poNumber}`}
+        onClose={onClose}
+        title="Chi tiết phiếu nhập"
+        wide
+      >
         {error ? <ErrorBanner message={error} /> : null}
-        <dl className="detail-list receiving-detail">
-          <div><dt>Nhà cung cấp</dt><dd>{receipt.supplierName}</dd></div>
-          <div><dt>Kho nhận</dt><dd>{receipt.warehouseCode} — {receipt.warehouseName}</dd></div>
-          <div><dt>Ngày tạo</dt><dd>{formatDate(receipt.receivedAt)}</dd></div>
-          <div><dt>Trạng thái</dt><dd>{statusText(receipt.status)}</dd></div>
-        </dl>
-        <div className="table-scroll">
-          <table className="data-table">
-            <thead><tr><th>Sản phẩm</th><th>Đơn giá</th><th>Đặt</th><th>Đã nhận</th><th>Chấp nhận</th><th>Từ chối</th><th>Chờ xử lý</th></tr></thead>
-            <tbody>
-              {receipt.lines.map((line) => (
-                <tr key={line.goodsReceiptDetailId}>
-                  <td>{line.sku} — {line.productName}</td>
-                  <td>{formatPrice(line.unitPrice, receipt.currencyCode)}</td>
-                  <td>{formatQuantity(line.orderedQuantity)} {line.unitCode}</td>
-                  <td>{formatQuantity(line.receivedQuantity)} {line.unitCode}</td>
-                  <td>{formatQuantity(line.acceptedQuantity)} {line.unitCode}</td>
-                  <td>{formatQuantity(line.rejectedQuantity)} {line.unitCode}</td>
-                  <td>{formatQuantity(line.heldQuantity)} {line.unitCode}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <section className="receiving-detail-section">
+          <div className="receiving-detail-section-heading"><h3>Thông tin phiếu</h3></div>
+          <dl className="detail-list receiving-detail">
+            <div><dt>Nhà cung cấp</dt><dd>{receipt.supplierName}</dd></div>
+            <div><dt>Kho nhận</dt><dd>{receipt.warehouseCode} — {receipt.warehouseName}</dd></div>
+            <div><dt>Ngày tạo phiếu</dt><dd>{formatDate(receipt.receivedAt)}</dd></div>
+            <div>
+              <dt>Trạng thái</dt>
+              <dd><span className={`receiving-status receiving-status--${statusTone(receipt.status)}`}>{statusText(receipt.status)}</span></dd>
+            </div>
+          </dl>
+        </section>
+        <section className="receiving-detail-section">
+          <div className="receiving-detail-section-heading">
+            <h3>Sản phẩm và số lượng</h3>
+            <span>{receipt.lines.length} dòng hàng</span>
+          </div>
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead><tr><th>Sản phẩm</th><th>Đơn giá</th><th>Đặt</th><th>Đã nhận</th><th>Chấp nhận</th><th>Từ chối</th><th>Chờ xử lý</th></tr></thead>
+              <tbody>
+                {receipt.lines.map((line) => (
+                  <tr key={line.goodsReceiptDetailId}>
+                    <td>{line.sku} — {line.productName}</td>
+                    <td>{formatPrice(line.unitPrice, receipt.currencyCode)}</td>
+                    <td>{formatQuantity(line.orderedQuantity)} {line.unitCode}</td>
+                    <td>{formatQuantity(line.receivedQuantity)} {line.unitCode}</td>
+                    <td>{formatQuantity(line.acceptedQuantity)} {line.unitCode}</td>
+                    <td>{formatQuantity(line.rejectedQuantity)} {line.unitCode}</td>
+                    <td>{formatQuantity(line.heldQuantity)} {line.unitCode}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
         <section className="receiving-inspection">
-          <h3>Kiểm tra chất lượng</h3>
+          <div className="receiving-detail-section-heading">
+            <h3>Lịch sử kiểm tra chất lượng</h3>
+            <span>{receipt.inspectionHistory.length} lần kiểm tra</span>
+          </div>
           {receipt.inspectionHistory.length > 0 ? (
             <>
               {receipt.inspectionHistory.map((inspection) => (
                 <div className="receiving-inspection-record" key={inspection.qualityInspectionId}>
-                  <p>{inspection.inspectionNumber} · {statusText(inspection.result)} · {new Date(inspection.inspectedAt).toLocaleString('vi-VN')}</p>
+                  <p>
+                    <strong>{inspection.inspectionNumber}</strong>
+                    {' · '}
+                    <span className={`receiving-status receiving-status--${statusTone(inspection.result)}`}>
+                      {statusText(inspection.result)}
+                    </span>
+                    {' · '}{new Date(inspection.inspectedAt).toLocaleString('vi-VN')}
+                  </p>
                   <ul>
                     {inspection.checks.map((check) => (
-                      <li key={check.qualityInspectionDetailId}>{check.checkName}: {statusText(check.result)}{check.note ? ` — ${check.note}` : ''}</li>
+                      <li key={check.qualityInspectionDetailId}>
+                        {check.checkName}:{' '}
+                        <span className={`receiving-status receiving-status--${statusTone(check.result)}`}>
+                          {statusText(check.result)}
+                        </span>
+                        {check.note ? ` — ${check.note}` : ''}
+                      </li>
                     ))}
                   </ul>
                 </div>
@@ -1128,6 +1172,31 @@ function ReceivingPage() {
   const hasReceiptFilters = Boolean(
     search.trim() || receiptStatus || receiptSupplierId || receiptWarehouseId || receiptFromDate || receiptToDate,
   )
+  const receiptKpis = [
+    { label: 'Phiếu trong kết quả', value: receipts.length, tone: 'blue', icon: 'receiving' as const },
+    { label: 'Phiếu nháp', value: receipts.filter((receipt) => receipt.status === 'Draft').length, tone: 'neutral', icon: 'request' as const },
+    { label: 'Đang kiểm nhận', value: receipts.filter((receipt) => receipt.status === 'Checking').length, tone: 'amber', icon: 'clock' as const },
+    {
+      label: 'Đã ghi nhận tồn',
+      value: receipts.filter((receipt) => ['Accepted', 'PartiallyAccepted'].includes(receipt.status)).length,
+      tone: 'teal',
+      icon: 'inventory' as const,
+    },
+  ]
+  const orderKpis = [
+    { label: 'Đơn mua trong danh sách', value: filteredOrders.length, tone: 'blue', icon: 'request' as const },
+    { label: 'Đơn nháp', value: filteredOrders.filter((order) => order.status === 'Draft').length, tone: 'neutral', icon: 'clock' as const },
+    { label: 'Chờ duyệt', value: filteredOrders.filter((order) => order.status === 'Submitted').length, tone: 'amber', icon: 'receiving' as const },
+    {
+      label: 'Đủ điều kiện nhận',
+      value: filteredOrders.filter((order) => ['Approved', 'PartiallyReceived'].includes(order.status)).length,
+      tone: 'teal',
+      icon: 'inventory' as const,
+    },
+  ]
+  const activeKpis = tab === 'receipts' ? receiptKpis : orderKpis
+  const activeListLoading = tab === 'receipts' ? receiptsQuery.loading : ordersQuery.loading
+  const activeListError = tab === 'receipts' ? receiptsQuery.error : ordersQuery.error
 
   function clearReceiptFilters() {
     setSearch('')
@@ -1181,11 +1250,14 @@ function ReceivingPage() {
     {
       key: 'status',
       title: 'Trạng thái',
-      render: (order: PurchaseOrderResponse) => <span className="receiving-status">{statusText(order.status)}</span>,
+      render: (order: PurchaseOrderResponse) => (
+        <span className={`receiving-status receiving-status--${statusTone(order.status)}`}>{statusText(order.status)}</span>
+      ),
     },
     {
       key: 'actions',
       title: 'Thao tác',
+      align: 'right' as const,
       render: (order: PurchaseOrderResponse) => (
         <div className="table-actions">
           {order.status === 'Draft' ? (
@@ -1212,48 +1284,103 @@ function ReceivingPage() {
     },
     { key: 'supplier', title: 'Nhà cung cấp', render: (receipt: GoodsReceiptListItemResponse) => receipt.supplierName },
     { key: 'warehouse', title: 'Kho nhận', render: (receipt: GoodsReceiptListItemResponse) => receipt.warehouseName },
-    { key: 'date', title: 'Ngày nhận', render: (receipt: GoodsReceiptListItemResponse) => formatDate(receipt.receivedAt) },
-    { key: 'quantities', title: 'Thực nhận / chấp nhận / từ chối', render: (receipt: GoodsReceiptListItemResponse) =>
-      `${formatQuantity(receipt.receivedQuantity)} / ${formatQuantity(receipt.acceptedQuantity)} / ${formatQuantity(receipt.rejectedQuantity)}` },
+    { key: 'date', title: 'Ngày tạo', render: (receipt: GoodsReceiptListItemResponse) => formatDate(receipt.receivedAt) },
+    { key: 'lines', title: 'Dòng hàng', align: 'right' as const, render: (receipt: GoodsReceiptListItemResponse) => receipt.lineCount },
     { key: 'status', title: 'Trạng thái', render: (receipt: GoodsReceiptListItemResponse) =>
-      <span className="receiving-status">{statusText(receipt.status)}</span> },
-    { key: 'actions', title: 'Thao tác', render: (receipt: GoodsReceiptListItemResponse) =>
-      <button className="btn btn-small btn-secondary" onClick={() => setSelectedReceiptId(receipt.goodsReceiptId)} type="button">Chi tiết</button> },
+      <span className={`receiving-status receiving-status--${statusTone(receipt.status)}`}>{statusText(receipt.status)}</span> },
+    {
+      key: 'actions',
+      title: 'Thao tác',
+      align: 'right' as const,
+      render: (receipt: GoodsReceiptListItemResponse) => (
+        <button
+          aria-haspopup="dialog"
+          className={`btn btn-small btn-primary receiving-row-action${selectedReceiptId === receipt.goodsReceiptId ? ' is-selected' : ''}`}
+          onClick={() => setSelectedReceiptId(receipt.goodsReceiptId)}
+          type="button"
+        >
+          Mở phiếu
+        </button>
+      ),
+    },
   ]
 
   return (
-    <>
+    <div className="wms-page receiving-page">
       <PageHeading
         action={(
-          <div className="page-heading-actions">
-            {tab === 'orders' ? (
+          <div className="receiving-header-actions">
+            <div className={`receiving-sync-pill${activeListError || invalidReceiptDateRange ? ' has-error' : ''}`} role="status">
+              <span className="receiving-sync-dot" />
+              <span>
+                {invalidReceiptDateRange
+                  ? 'Kiểm tra khoảng ngày'
+                  : activeListLoading
+                    ? 'Đang đồng bộ'
+                    : activeListError
+                      ? 'Lỗi đồng bộ'
+                      : 'Đã đồng bộ'}
+              </span>
+            </div>
+            <div className="receiving-quick-actions" aria-label="Thao tác nhanh">
               <button
-                className="btn btn-primary"
+                className={tab === 'orders' ? 'btn btn-primary' : 'btn btn-secondary'}
                 disabled={!canCreateOrder}
                 onClick={() => setCreateOrder(true)}
                 type="button"
               >
-                <span className="button-plus">+</span> Tạo đơn mua
+                + Đơn mua
               </button>
-            ) : (
               <button
-                className="btn btn-primary"
+                className={tab === 'receipts' ? 'btn btn-primary' : 'btn btn-secondary'}
                 disabled={!canCreateReceipt}
                 onClick={() => setCreateReceipt(true)}
                 type="button"
               >
-                <span className="button-plus">+</span> Tạo phiếu nhập
+                + Phiếu nhập
               </button>
-            )}
+            </div>
           </div>
         )}
         description="Theo dõi đơn mua, kiểm nhận, chất lượng và xác nhận nhập vào tồn kho."
         eyebrow="Nghiệp vụ kho"
         title="Nhập hàng"
       />
-      <div className="alert alert-info receiving-info">
-        Tồn kho chỉ thay đổi sau khi hoàn tất kiểm nhận, kiểm tra chất lượng và xác nhận put-away.
-      </div>
+      <section aria-label="Quy trình nhập hàng" className="receiving-process">
+        <div className="receiving-process-heading">
+          <Icon name="receiving" size={17} />
+          <strong>Luồng nhập kho</strong>
+          <span>Chỉ lượng được chấp nhận và put-away mới ghi tăng tồn.</span>
+        </div>
+        <ol className="receiving-process-steps">
+          <li><span>01</span><strong>Đơn mua duyệt</strong></li>
+          <li><span>02</span><strong>Tạo phiếu</strong></li>
+          <li><span>03</span><strong>Kiểm nhận</strong></li>
+          <li><span>04</span><strong>Kiểm tra QC</strong></li>
+          <li><span>05</span><strong>Put-away</strong></li>
+        </ol>
+      </section>
+      <section aria-label={tab === 'receipts' ? 'Thống kê phiếu nhập' : 'Thống kê đơn mua'} className="receiving-kpi-strip">
+        {activeKpis.map((kpi) => (
+          <div className={`receiving-kpi receiving-kpi-${kpi.tone}`} key={kpi.label}>
+            <span className="receiving-kpi-label"><Icon name={kpi.icon} size={15} />{kpi.label}</span>
+            <strong>
+              {activeListError || (tab === 'receipts' && invalidReceiptDateRange)
+                ? '—'
+                : activeListLoading
+                  ? '…'
+                  : kpi.value.toLocaleString('vi-VN')}
+            </strong>
+            <small>
+              {activeListError
+                ? 'Không tải được dữ liệu'
+                : tab === 'receipts' && invalidReceiptDateRange
+                  ? 'Khoảng ngày không hợp lệ'
+                  : 'Theo kết quả hiện tại'}
+            </small>
+          </div>
+        ))}
+      </section>
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
       {suppliersQuery.error ? <ErrorBanner message={`Không tải được nhà cung cấp: ${suppliersQuery.error}`} onRetry={suppliersQuery.reload} /> : null}
@@ -1286,7 +1413,7 @@ function ReceivingPage() {
             role="tab"
             type="button"
           >
-            Phiếu nhập <span>{receipts.length}</span>
+            Phiếu nhập             <span>{receiptsQuery.loading ? '…' : receipts.length}</span>
           </button>
           <button
             aria-selected={tab === 'orders'}
@@ -1295,13 +1422,13 @@ function ReceivingPage() {
             role="tab"
             type="button"
           >
-            Đơn mua <span>{orders.length}</span>
+            Đơn mua             <span>{ordersQuery.loading ? '…' : orders.length}</span>
           </button>
         </div>
         <div className="table-toolbar">
           <div className="table-toolbar-copy">
             <strong>{tab === 'receipts' ? 'Danh sách phiếu nhập' : 'Danh sách đơn mua hàng'}</strong>
-            <span>{tab === 'receipts' ? `${filteredReceipts.length} phiếu` : `${filteredOrders.length} đơn`}</span>
+            <span>{tab === 'receipts' ? `${filteredReceipts.length} phiếu trong kết quả` : `${filteredOrders.length} đơn`}</span>
           </div>
           <div className="table-filters">
             <label className="search-box">
@@ -1458,7 +1585,7 @@ function ReceivingPage() {
           />
         ) : null
       ) : null}
-    </>
+    </div>
   )
 }
 

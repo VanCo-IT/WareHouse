@@ -6,6 +6,7 @@ import {
   Modal,
   NoticeBanner,
   PageHeading,
+  ResourceOverview,
   StatusBadge,
   ValidationSummary,
 } from '../components/Ui'
@@ -345,6 +346,7 @@ function CustomersPage() {
   const types = typesQuery.data ?? EMPTY_CUSTOMER_TYPES
   const addresses = addressesQuery.data ?? EMPTY_ADDRESSES
   const selectedCustomer = customers.find((item) => item.customerId === selectedId) ?? null
+  const activeCustomerCount = customers.filter((customer) => customer.isActive).length
 
   const filteredCustomers = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase('vi')
@@ -527,7 +529,7 @@ function CustomersPage() {
   ]
 
   return (
-    <>
+    <div className="wms-page customers-page">
       <PageHeading
         action={
           <button
@@ -541,6 +543,17 @@ function CustomersPage() {
         }
         description="Quản lý khách hàng, phân loại và địa chỉ giao hàng dùng cho đơn bán."
         title="Khách hàng"
+      />
+      <ResourceOverview
+        description="Hồ sơ khách hàng, phân loại và địa chỉ giao hàng dùng cho đơn bán."
+        icon="customer"
+        metrics={[
+          { label: 'Khách hàng', value: customersQuery.loading ? '…' : customersQuery.error ? '—' : `${customers.length}`, tone: 'blue' },
+          { label: 'Đang hoạt động', value: customersQuery.loading ? '…' : customersQuery.error ? '—' : `${activeCustomerCount}`, tone: 'teal' },
+          { label: 'Loại khách', value: typesQuery.loading ? '…' : typesQuery.error ? '—' : `${types.length}`, tone: 'violet' },
+          { label: 'Địa chỉ đang xem', value: selectedId === null ? '—' : addressesQuery.loading ? '…' : addressesQuery.error ? '—' : `${addresses.length}`, tone: 'amber' },
+        ]}
+        title="Danh bạ khách hàng"
       />
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
@@ -652,7 +665,7 @@ function CustomersPage() {
           onSaved={addressSaved}
         />
       ) : null}
-    </>
+    </div>
   )
 }
 

@@ -6,6 +6,7 @@ import {
   Modal,
   NoticeBanner,
   PageHeading,
+  ResourceOverview,
   StatusBadge,
   ValidationSummary,
 } from '../components/Ui'
@@ -393,6 +394,14 @@ export function ReferenceCatalogPage({ kind }: { kind: ReferenceCatalogKind }) {
   const pageSize = 10
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
   const visibleRows = filtered.slice((page - 1) * pageSize, page * pageSize)
+  const activeRows = rows.filter((row) => row.isActive).length
+  const referenceIcon = kind === 'countries'
+    ? 'country'
+    : kind === 'currencies'
+      ? 'currency'
+      : kind === 'units'
+        ? 'unit'
+        : 'manufacturer'
   const manufacturerLookupUnavailable =
     kind === 'manufacturers'
     && (countriesQuery.loading || countriesQuery.error !== null || countries.length === 0)
@@ -433,7 +442,7 @@ export function ReferenceCatalogPage({ kind }: { kind: ReferenceCatalogKind }) {
   }
 
   return (
-    <>
+    <div className={`wms-page catalog-page reference-page reference-page-${kind}`}>
       <PageHeading
         action={
           <button
@@ -447,6 +456,24 @@ export function ReferenceCatalogPage({ kind }: { kind: ReferenceCatalogKind }) {
         }
         description={`Quản lý ${definition.title.toLocaleLowerCase('vi')} bằng dữ liệu từ backend.`}
         title={definition.title}
+      />
+      <ResourceOverview
+        description={
+          kind === 'units'
+            ? 'Đơn vị cơ sở và quy cách dùng trong nhập, xuất và tồn kho.'
+            : kind === 'currencies'
+              ? 'Tiền tệ tham chiếu cho đơn mua và hồ sơ giao dịch.'
+              : kind === 'manufacturers'
+                ? 'Thông tin nhà sản xuất và quốc gia xuất xứ.'
+                : 'Danh mục quốc gia dùng trong hồ sơ hàng hóa và đối tác.'
+        }
+        icon={referenceIcon}
+        metrics={[
+          { label: `Tổng ${definition.title.toLocaleLowerCase('vi')}`, value: loading ? '…' : error ? '—' : `${rows.length}`, tone: 'blue' },
+          { label: 'Đang hoạt động', value: loading ? '…' : error ? '—' : `${activeRows}`, tone: 'teal' },
+          { label: 'Kết quả lọc', value: loading ? '…' : error ? '—' : `${filtered.length}`, tone: 'violet' },
+        ]}
+        title={`${definition.title} tham chiếu`}
       />
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
@@ -612,6 +639,6 @@ export function ReferenceCatalogPage({ kind }: { kind: ReferenceCatalogKind }) {
           </dl>
         </Modal>
       ) : null}
-    </>
+    </div>
   )
 }

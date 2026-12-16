@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import {
   DataTable,
   ErrorBanner,
+  Icon,
   Modal,
   NoticeBanner,
   PageHeading,
@@ -479,7 +480,7 @@ export default function InventoryPage() {
   ]
 
   return (
-    <>
+    <div className="wms-page inventory-page">
       <PageHeading
         description="Theo dõi tồn theo sản phẩm, lô, kho và vị trí; ghi nhận điều chỉnh và chuyển kho."
         eyebrow="Nghiệp vụ kho"
@@ -520,6 +521,31 @@ export default function InventoryPage() {
             Lịch sử giao dịch
           </button>
         </div>
+        <div className="inventory-context">
+          <span className="inventory-context-icon"><Icon name={tab === 'stock' ? 'inventory' : 'clock'} size={20} /></span>
+          <span>
+            <strong>{tab === 'stock' ? 'Số dư theo vị trí' : 'Sổ giao dịch tồn kho'}</strong>
+            <small>
+              {tab === 'stock'
+                ? 'Tra cứu tồn thực tế, lượng giữ chỗ và khả dụng theo lô / bin.'
+                : 'Theo dõi biến động nhập, xuất, điều chỉnh và chuyển vị trí.'}
+            </small>
+          </span>
+          {tab === 'stock' ? (
+            <div className="inventory-context-note">
+              <strong>Nguyên tắc khả dụng</strong>
+              <span>Tồn thực tế − giữ chỗ</span>
+            </div>
+          ) : null}
+        </div>
+        {tab === 'stock' && stock ? (
+          <div className="inventory-summary">
+            <span className="inventory-summary-onhand"><small>Tồn thực tế</small><strong>{formatQuantity(stock.totalOnHand)}</strong></span>
+            <span className="inventory-summary-reserved"><small>Đang giữ chỗ</small><strong>{formatQuantity(stock.totalReserved)}</strong></span>
+            <span className="inventory-summary-available"><small>Khả dụng</small><strong>{formatQuantity(stock.totalAvailable)}</strong></span>
+            <span className="inventory-summary-count"><small>Dòng vị trí</small><strong>{stock.totalCount.toLocaleString('vi-VN')}</strong></span>
+          </div>
+        ) : null}
         <div className="inventory-toolbar">
           <label>
             <span>Tìm kiếm</span>
@@ -646,14 +672,6 @@ export default function InventoryPage() {
         {tab === 'stock' ? (
           <>
             {stockQuery.error ? <ErrorBanner message={stockQuery.error} onRetry={stockQuery.reload} /> : null}
-            {stock ? (
-              <div className="inventory-summary">
-                <span><small>Tồn thực tế</small><strong>{formatQuantity(stock.totalOnHand)}</strong></span>
-                <span><small>Giữ chỗ</small><strong>{formatQuantity(stock.totalReserved)}</strong></span>
-                <span><small>Khả dụng</small><strong>{formatQuantity(stock.totalAvailable)}</strong></span>
-                <span><small>Dòng tồn</small><strong>{stock.totalCount}</strong></span>
-              </div>
-            ) : null}
             <DataTable
               columns={stockColumns}
               emptyMessage={stockQuery.error ? 'Không tải được dữ liệu tồn kho.' : 'Không có số dư tồn kho phù hợp.'}
@@ -740,6 +758,6 @@ export default function InventoryPage() {
           warehouses={warehouses}
         />
       ) : null}
-    </>
+    </div>
   )
 }

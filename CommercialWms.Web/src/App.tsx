@@ -67,7 +67,7 @@ function App() {
   }, [])
 
   if (checkingSession) {
-    return <main className="auth-screen"><p>Đang xác thực phiên đăng nhập...</p></main>
+    return <main className="auth-screen"><p className="session-loading">Đang xác thực phiên đăng nhập...</p></main>
   }
 
   if (sessionError) {
@@ -75,9 +75,9 @@ function App() {
       <main className="auth-screen">
         <section className="panel auth-panel">
           <div className="alert alert-error" role="alert">{sessionError}</div>
-          <button onClick={() => void validateSession()} type="button">Thử lại</button>
+          <button className="btn btn-primary" onClick={() => void validateSession()} type="button">Thử lại</button>
           <button
-            className="text-button"
+            className="btn btn-secondary"
             onClick={() => {
               clearAccessToken()
               setUser(null)

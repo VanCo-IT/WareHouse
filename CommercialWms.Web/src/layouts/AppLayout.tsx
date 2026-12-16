@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import type { PointerEvent } from 'react'
 import type { AuthenticatedUserResponse } from '../pages/LoginPage'
 import NotificationCenter from '../components/NotificationCenter'
-import { Modal } from '../components/Ui'
+import { Icon, Modal } from '../components/Ui'
+import type { IconName } from '../components/Ui'
 
 interface NavigationItem {
   label: string
   path: string
-  symbol: string
+  icon: IconName
 }
 
 interface PinnedFeaturesState {
@@ -18,24 +19,24 @@ interface PinnedFeaturesState {
 }
 
 const navigationItems: NavigationItem[] = [
-  { label: 'Nhập hàng', path: '/receiving', symbol: 'NH' },
-  { label: 'Xuất hàng', path: '/outbound', symbol: 'XH' },
-  { label: 'Sản phẩm', path: '/products', symbol: 'SP' },
-  { label: 'Yêu cầu kho', path: '/requests', symbol: 'YC' },
-  { label: 'Tồn kho', path: '/inventory', symbol: 'TK' },
-  { label: 'Kho và vị trí', path: '/warehouses', symbol: 'WH' },
-  { label: 'Nhà cung cấp', path: '/suppliers', symbol: 'NCC' },
-  { label: 'Xuất hàng ngoài', path: '/external-dispatches', symbol: 'XN' },
-  { label: 'Báo cáo', path: '/reports', symbol: 'BC' },
-  { label: 'Tổng quan', path: '/', symbol: 'OV' },
-  { label: 'Khách hàng', path: '/customers', symbol: 'KH' },
-  { label: 'Danh mục', path: '/categories', symbol: 'DM' },
-  { label: 'Đơn vị tính', path: '/units', symbol: 'DV' },
-  { label: 'Thương hiệu', path: '/brands', symbol: 'TH' },
-  { label: 'Nhà sản xuất', path: '/manufacturers', symbol: 'NSX' },
-  { label: 'Tiền tệ', path: '/currencies', symbol: 'TT' },
-  { label: 'Quốc gia', path: '/countries', symbol: 'QG' },
-  { label: 'System Administration', path: '/system-admin', symbol: 'SA' },
+  { label: 'Nhập hàng', path: '/receiving', icon: 'receiving' },
+  { label: 'Xuất hàng', path: '/outbound', icon: 'outbound' },
+  { label: 'Sản phẩm', path: '/products', icon: 'product' },
+  { label: 'Yêu cầu kho', path: '/requests', icon: 'request' },
+  { label: 'Tồn kho', path: '/inventory', icon: 'inventory' },
+  { label: 'Kho và vị trí', path: '/warehouses', icon: 'warehouse' },
+  { label: 'Nhà cung cấp', path: '/suppliers', icon: 'supplier' },
+  { label: 'Xuất hàng ngoài', path: '/external-dispatches', icon: 'external' },
+  { label: 'Báo cáo', path: '/reports', icon: 'report' },
+  { label: 'Tổng quan', path: '/dashboard', icon: 'overview' },
+  { label: 'Khách hàng', path: '/customers', icon: 'customer' },
+  { label: 'Danh mục', path: '/categories', icon: 'category' },
+  { label: 'Đơn vị tính', path: '/units', icon: 'unit' },
+  { label: 'Thương hiệu', path: '/brands', icon: 'brand' },
+  { label: 'Nhà sản xuất', path: '/manufacturers', icon: 'manufacturer' },
+  { label: 'Tiền tệ', path: '/currencies', icon: 'currency' },
+  { label: 'Quốc gia', path: '/countries', icon: 'country' },
+  { label: 'System Administration', path: '/system-admin', icon: 'admin' },
 ]
 
 const testerPaths = new Set(['/products', '/receiving', '/outbound'])
@@ -57,7 +58,10 @@ function readPinnedFeatures(userId: number): PinnedFeaturesState {
       }
     }
 
-    return { userId, paths, error: null }
+    const normalizedPaths = paths
+      .map((path) => path === '/' ? '/dashboard' : path)
+      .filter((path, index, allPaths) => allPaths.indexOf(path) === index)
+    return { userId, paths: normalizedPaths, error: null }
   } catch {
     return {
       userId,
@@ -73,6 +77,7 @@ interface AppLayoutProps {
 }
 
 function AppLayout({ user, onLogout }: AppLayoutProps) {
+  const location = useLocation()
   const isSystemAdmin = user.roles.includes('SystemAdmin')
   const isTester = user.roles.includes('VanCoTester')
   const visibleMenuItems = isSystemAdmin
@@ -90,6 +95,9 @@ function AppLayout({ user, onLogout }: AppLayoutProps) {
   const pinnedState = pinnedStates[user.userId] ?? readPinnedFeatures(user.userId)
   const pinActionPath = pinActionPaths[user.userId] ?? null
   const pinConfirmationPath = pinConfirmationPaths[user.userId] ?? null
+  const currentPage = navigationItems.find((item) =>
+    item.path === location.pathname
+    || (item.path !== '/dashboard' && location.pathname.startsWith(`${item.path}/`)))
 
   useEffect(() => () => {
     if (holdTimer.current !== null) {
@@ -208,7 +216,7 @@ function AppLayout({ user, onLogout }: AppLayoutProps) {
             <div className="nav-item-wrapper" key={item.path}>
               <NavLink
                 className="nav-link"
-                end={item.path === '/'}
+                end={item.path === '/dashboard'}
                 onClick={(event) => {
                   if (longPressTriggered.current) {
                     event.preventDefault()
@@ -225,7 +233,7 @@ function AppLayout({ user, onLogout }: AppLayoutProps) {
                 onPointerUp={finishLongPress}
                 to={item.path}
               >
-                <span className="nav-symbol">{item.symbol}</span>
+                <span className="nav-symbol"><Icon name={item.icon} size={17} /></span>
                 <span className="nav-link-label">{item.label}</span>
                 {pinnedPathSet.has(item.path)
                   ? <span aria-label="Đã ghim" className="nav-pin-indicator">★</span>
@@ -261,11 +269,13 @@ function AppLayout({ user, onLogout }: AppLayoutProps) {
       <div className="workspace">
         <header className="topbar">
           <div className="topbar-context">
-            Không gian / <strong>Quản trị kho</strong>
+            <span className="topbar-kicker">COMMERCIAL WMS</span>
+            <span aria-hidden="true" className="topbar-divider">/</span>
+            <strong>{currentPage?.label ?? 'Quản trị kho'}</strong>
           </div>
           <div className="user-chip">
             {!isSystemAdmin && !isTester ? <NotificationCenter /> : null}
-            <span className="user-avatar">QT</span>
+            <span className="user-avatar">{user.userName.slice(0, 2).toLocaleUpperCase()}</span>
             <span>
               <strong>{user.userName}</strong>
               <span className="user-role">{user.roles.join(', ') || 'Người dùng'}</span>
@@ -273,7 +283,7 @@ function AppLayout({ user, onLogout }: AppLayoutProps) {
             <button className="text-button" onClick={onLogout} type="button">Đăng xuất</button>
           </div>
         </header>
-        <main className="main-content">
+        <main className={`main-content${currentPage?.path === '/dashboard' ? ' dashboard-content' : ''}`}>
           <Outlet />
         </main>
       </div>

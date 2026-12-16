@@ -6,6 +6,7 @@ import {
   Modal,
   NoticeBanner,
   PageHeading,
+  ResourceOverview,
   StatusBadge,
   ValidationSummary,
 } from '../components/Ui'
@@ -136,6 +137,8 @@ function BrandsPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const brands = query.data ?? EMPTY_BRANDS
   const countries = countriesQuery.data ?? []
+  const activeCount = brands.filter((brand) => brand.isActive).length
+  const representedCountries = new Set(brands.map((brand) => brand.countryId)).size
 
   const filtered = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase('vi')
@@ -203,7 +206,7 @@ function BrandsPage() {
   ]
 
   return (
-    <>
+    <div className="wms-page catalog-page brands-page">
       <PageHeading
         action={
           <button className="btn btn-primary" onClick={() => setDialogBrand(null)} type="button">
@@ -212,6 +215,16 @@ function BrandsPage() {
         }
         description="Quản lý thương hiệu và quốc gia liên kết theo dữ liệu backend."
         title="Thương hiệu"
+      />
+      <ResourceOverview
+        description="Theo dõi thương hiệu và quốc gia liên kết từ hồ sơ danh mục."
+        icon="brand"
+        metrics={[
+          { label: 'Tổng thương hiệu', value: query.loading ? '…' : query.error ? '—' : `${brands.length}`, tone: 'blue' },
+          { label: 'Đang hoạt động', value: query.loading ? '…' : query.error ? '—' : `${activeCount}`, tone: 'teal' },
+          { label: 'Quốc gia liên kết', value: query.loading || countriesQuery.loading ? '…' : query.error || countriesQuery.error ? '—' : `${representedCountries}`, tone: 'amber' },
+        ]}
+        title="Danh mục thương hiệu"
       />
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
@@ -259,7 +272,7 @@ function BrandsPage() {
           onSaved={saved}
         />
       ) : null}
-    </>
+    </div>
   )
 }
 

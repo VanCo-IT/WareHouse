@@ -4,6 +4,7 @@ import type { FormEvent } from 'react'
 import {
   DataTable,
   ErrorBanner,
+  Icon,
   Modal,
   NoticeBanner,
   PageHeading,
@@ -955,6 +956,17 @@ function OutboundPage() {
     ? ordersQuery.data?.totalCount ?? 0
     : deliveriesQuery.data?.totalCount ?? 0
   const pageCount = Math.max(1, Math.ceil(totalCount / 25))
+  const outboundKpis = tab === 'orders'
+    ? [
+      { label: 'Đơn trong trang', value: orders.length, hint: 'Trang hiện tại' },
+      { label: 'Tổng đơn bán', value: ordersQuery.data?.totalCount ?? null, hint: 'Theo API phân trang' },
+      { label: 'Dòng hàng', value: orders.reduce((sum, order) => sum + order.lineCount, 0), hint: 'Trên trang hiện tại' },
+    ]
+    : [
+      { label: 'Phiếu trong trang', value: deliveries.length, hint: 'Trang hiện tại' },
+      { label: 'Tổng phiếu xuất', value: deliveriesQuery.data?.totalCount ?? null, hint: 'Theo API phân trang' },
+      { label: 'Dòng hàng', value: deliveries.reduce((sum, delivery) => sum + delivery.lineCount, 0), hint: 'Trên trang hiện tại' },
+    ]
 
   const orderColumns = useMemo(() => [
     { key: 'order', title: 'Đơn bán hàng', render: (row: OutboundOrderListItemResponse) => <span className="table-main-cell"><strong>{row.salesOrderNumber}</strong><small>{row.customerCode} — {row.customerName}</small></span> },
@@ -979,7 +991,7 @@ function OutboundPage() {
   }
 
   return (
-    <>
+    <div className="wms-page outbound-page">
       <PageHeading
         action={tab === 'orders' ? (
           <div className="row-actions">
@@ -991,6 +1003,34 @@ function OutboundPage() {
         eyebrow="Nghiệp vụ kho"
         title="Xuất hàng"
       />
+      <section aria-label="Các bước xuất kho" className="outbound-workflow">
+        <div className="outbound-workflow-heading">
+          <span className="workflow-icon outbound-workflow-icon"><Icon name="outbound" size={20} /></span>
+          <span>
+            <strong>Quy trình xuất kho</strong>
+            <small>Giữ chỗ chính xác · trừ tồn theo lượng thực xuất</small>
+          </span>
+        </div>
+        <ol className="outbound-workflow-steps">
+          <li><span>01</span><strong>Đơn bán</strong><small>Tạo và xác nhận</small></li>
+          <li><span>02</span><strong>Soạn hàng</strong><small>Phân bổ theo lô</small></li>
+          <li><span>03</span><strong>QC &amp; thực xuất</strong><small>Ghi nhận lượng đạt</small></li>
+          <li><span>04</span><strong>Giao hàng</strong><small>Hoàn tất chứng từ</small></li>
+        </ol>
+      </section>
+      <section aria-label="Tóm tắt xuất hàng" className="outbound-kpi-grid">
+        {outboundKpis.map((kpi, index) => {
+          const query = tab === 'orders' ? ordersQuery : deliveriesQuery
+          const value = kpi.value === null ? '—' : kpi.value.toLocaleString('vi-VN')
+          return (
+            <div className={`outbound-kpi outbound-kpi-${index + 1}`} key={kpi.label}>
+              <span>{kpi.label}</span>
+              <strong>{query.loading ? '…' : query.error ? '—' : value}</strong>
+              <small>{query.error ? 'Không tải được dữ liệu' : kpi.hint}</small>
+            </div>
+          )
+        })}
+      </section>
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
       {optionsQuery.error ? <ErrorBanner message={optionsQuery.error} onRetry={optionsQuery.reload} /> : null}
       {listError ? <ErrorBanner message={listError} onRetry={refresh} /> : null}
@@ -1073,7 +1113,7 @@ function OutboundPage() {
           onClose={() => setDeliveryId(null)}
         />
       ) : null}
-    </>
+    </div>
   )
 }
 

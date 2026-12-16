@@ -6,6 +6,7 @@ import {
   Modal,
   NoticeBanner,
   PageHeading,
+  ResourceOverview,
   StatusBadge,
   ValidationSummary,
 } from '../components/Ui'
@@ -155,6 +156,8 @@ function CategoriesPage() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const categories = query.data ?? EMPTY_CATEGORIES
+  const activeCount = categories.filter((category) => category.isActive).length
+  const parentCount = categories.filter((category) => category.parentCategoryId === null).length
 
   const filtered = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase('vi')
@@ -234,7 +237,7 @@ function CategoriesPage() {
   ]
 
   return (
-    <>
+    <div className="wms-page catalog-page categories-page">
       <PageHeading
         action={
           <button className="btn btn-primary" onClick={() => setDialogCategory(null)} type="button">
@@ -243,6 +246,16 @@ function CategoriesPage() {
         }
         description="Quản lý cây danh mục sản phẩm đang lưu trong hệ thống."
         title="Danh mục sản phẩm"
+      />
+      <ResourceOverview
+        description="Cấu trúc phân cấp dùng để phân loại và tra cứu sản phẩm."
+        icon="category"
+        metrics={[
+          { label: 'Tổng danh mục', value: query.loading ? '…' : query.error ? '—' : `${categories.length}`, tone: 'blue' },
+          { label: 'Đang hoạt động', value: query.loading ? '…' : query.error ? '—' : `${activeCount}`, tone: 'teal' },
+          { label: 'Danh mục gốc', value: query.loading ? '…' : query.error ? '—' : `${parentCount}`, tone: 'violet' },
+        ]}
+        title="Cây phân loại sản phẩm"
       />
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
@@ -287,7 +300,7 @@ function CategoriesPage() {
           onSaved={saved}
         />
       ) : null}
-    </>
+    </div>
   )
 }
 

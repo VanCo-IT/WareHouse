@@ -3,9 +3,11 @@ import type { FormEvent } from 'react'
 import {
   DataTable,
   ErrorBanner,
+  Icon,
   Modal,
   NoticeBanner,
   PageHeading,
+  ResourceOverview,
 } from '../components/Ui'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { getErrorMessage } from '../services/apiClient'
@@ -563,6 +565,8 @@ function ExternalDispatchPage({ user }: { user: AuthenticatedUserResponse }) {
   const isAdmin = user.roles.includes('Admin')
   const canInspect = isAdmin || user.warehouseScopes.some(scope =>
     scope.assignmentRole === 'QualityControl' || scope.assignmentRole === 'Manager')
+  const dispatchesByStatus = (wanted: string[]) =>
+    rows.filter((row) => wanted.includes(row.status)).length
 
   const columns = useMemo(() => [
     {
@@ -579,12 +583,34 @@ function ExternalDispatchPage({ user }: { user: AuthenticatedUserResponse }) {
   ], [])
 
   return (
-    <>
+    <div className="wms-page external-dispatch-page">
       <PageHeading
         action={<button className="btn btn-primary" disabled={optionsQuery.loading || options.warehouses.length === 0 || options.products.length === 0} onClick={() => setCreateOpen(true)} type="button">+ Tạo phiếu xuất ngoài</button>}
         description="Xuất ngoài được Admin duyệt, giữ hàng khi soạn, kiểm tra QC độc lập và chỉ ghi Issue khi xác nhận hàng rời kho."
         eyebrow="Nghiệp vụ kho"
         title="Xuất hàng ngoài"
+      />
+      <section aria-label="Luồng xuất hàng ngoài" className="external-dispatch-workflow">
+        <div className="external-dispatch-workflow-heading">
+          <span><Icon name="external" size={20} /></span>
+          <div><strong>Xuất hàng có kiểm soát</strong><small>Chỉ ghi giảm tồn sau khi xác nhận hàng thực rời kho.</small></div>
+        </div>
+        <ol>
+          <li><b>01</b><strong>Duyệt</strong></li>
+          <li><b>02</b><strong>Soạn &amp; giữ hàng</strong></li>
+          <li><b>03</b><strong>QC độc lập</strong></li>
+          <li><b>04</b><strong>Xác nhận xuất</strong></li>
+        </ol>
+      </section>
+      <ResourceOverview
+        description="Các số liệu phản ánh danh sách phiếu hiện đang tải từ API."
+        icon="external"
+        metrics={[
+          { label: 'Tổng phiếu trong danh sách', value: listQuery.loading ? '…' : listQuery.error ? '—' : `${rows.length}`, tone: 'blue' },
+          { label: 'Đang soạn', value: listQuery.loading ? '…' : listQuery.error ? '—' : `${dispatchesByStatus(['Picking'])}`, tone: 'amber' },
+          { label: 'Đã xuất / giao', value: listQuery.loading ? '…' : listQuery.error ? '—' : `${dispatchesByStatus(['Shipped', 'Delivered'])}`, tone: 'teal' },
+        ]}
+        title="Tình trạng phiếu xuất ngoài"
       />
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
       {optionsQuery.error ? <ErrorBanner message={optionsQuery.error} onRetry={optionsQuery.reload} /> : null}
@@ -638,7 +664,7 @@ function ExternalDispatchPage({ user }: { user: AuthenticatedUserResponse }) {
           onClose={() => setSelectedId(null)}
         />
       ) : null}
-    </>
+    </div>
   )
 }
 

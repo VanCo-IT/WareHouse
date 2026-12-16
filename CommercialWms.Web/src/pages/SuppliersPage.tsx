@@ -7,6 +7,7 @@ import {
   Modal,
   NoticeBanner,
   PageHeading,
+  ResourceOverview,
   StatusBadge,
   ValidationSummary,
 } from '../components/Ui'
@@ -179,6 +180,8 @@ function SuppliersPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const suppliers = query.data ?? EMPTY_SUPPLIERS
   const countries = countriesQuery.data ?? []
+  const activeCount = suppliers.filter((supplier) => supplier.isActive).length
+  const withContactCount = suppliers.filter((supplier) => supplier.email || supplier.phone).length
 
   const filtered = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase('vi')
@@ -290,7 +293,7 @@ function SuppliersPage() {
   ]
 
   return (
-    <>
+    <div className="wms-page catalog-page suppliers-page">
       <PageHeading
         action={
           <button className="btn btn-primary" onClick={() => setDialogSupplier(null)} type="button">
@@ -299,6 +302,16 @@ function SuppliersPage() {
         }
         description="Quản lý thông tin đối tác và trạng thái hoạt động."
         title="Nhà cung cấp"
+      />
+      <ResourceOverview
+        description="Quản lý danh bạ đối tác, đầu mối liên hệ và trạng thái cung ứng."
+        icon="supplier"
+        metrics={[
+          { label: 'Tổng đối tác', value: query.loading ? '…' : query.error ? '—' : `${suppliers.length}`, tone: 'blue' },
+          { label: 'Đang hoạt động', value: query.loading ? '…' : query.error ? '—' : `${activeCount}`, tone: 'teal' },
+          { label: 'Có thông tin liên hệ', value: query.loading ? '…' : query.error ? '—' : `${withContactCount}`, tone: 'violet' },
+        ]}
+        title="Mạng lưới nhà cung cấp"
       />
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
@@ -346,7 +359,7 @@ function SuppliersPage() {
           supplier={dialogSupplier}
         />
       ) : null}
-    </>
+    </div>
   )
 }
 

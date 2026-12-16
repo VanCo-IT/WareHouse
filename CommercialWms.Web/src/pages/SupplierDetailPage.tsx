@@ -7,6 +7,7 @@ import {
   Modal,
   NoticeBanner,
   PageHeading,
+  ResourceOverview,
   StatusBadge,
   ValidationSummary,
 } from '../components/Ui'
@@ -394,12 +395,22 @@ function SupplierDetailPage() {
   }
 
   return (
-    <>
+    <div className="wms-page supplier-detail-page">
       <PageHeading
         action={<Link className="btn btn-secondary" to="/suppliers">← Danh sách nhà cung cấp</Link>}
         description="Thông tin liên hệ và các sản phẩm được nhà cung cấp cung ứng."
         eyebrow="Đối tác"
         title={supplier?.supplierName ?? (supplierQuery.loading ? 'Đang tải…' : 'Chi tiết nhà cung cấp')}
+      />
+      <ResourceOverview
+        description="Liên kết liên hệ và danh mục cung ứng được lưu trong hồ sơ đối tác."
+        icon="supplier"
+        metrics={[
+          { label: 'Liên hệ', value: contactsQuery.loading ? '…' : contactsQuery.error ? '—' : `${contacts.length}`, tone: 'blue' },
+          { label: 'Sản phẩm liên kết', value: supplierProductsQuery.loading ? '…' : supplierProductsQuery.error ? '—' : `${supplierProducts.length}`, tone: 'teal' },
+          { label: 'Liên kết đang hoạt động', value: supplierProductsQuery.loading ? '…' : supplierProductsQuery.error ? '—' : `${supplierProducts.filter((item) => item.isActive).length}`, tone: 'violet' },
+        ]}
+        title="Hồ sơ cung ứng"
       />
       {supplierQuery.error ? <ErrorBanner message={supplierQuery.error} onRetry={supplierQuery.reload} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
@@ -493,7 +504,7 @@ function SupplierDetailPage() {
           supplierProduct={productDialog}
         />
       ) : null}
-    </>
+    </div>
   )
 }
 

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { ErrorBanner, PageHeading } from '../components/Ui'
+import { ErrorBanner, PageHeading, ResourceOverview } from '../components/Ui'
 import { apiClient, getErrorMessage } from '../services/apiClient'
 import { useApiQuery } from '../hooks/useApiQuery'
 import type { AuthenticatedUserResponse } from './LoginPage'
@@ -219,14 +219,14 @@ function AdminManagementPage({ user }: AdminManagementPageProps) {
 
   if (!user.roles.includes('SystemAdmin')) {
     return (
-      <>
+      <div className="wms-page admin-management-page">
         <PageHeading
           description="Chỉ danh tính SystemAdmin được phép truy cập khu vực quản trị ứng dụng."
           eyebrow="Quản trị ứng dụng"
           title="Không có quyền truy cập"
         />
         <section className="panel"><p>Quyền truy cập được kiểm soát ở Backend; tài khoản kho không thể mở khu vực này.</p></section>
-      </>
+      </div>
     )
   }
 
@@ -235,11 +235,22 @@ function AdminManagementPage({ user }: AdminManagementPageProps) {
   )
 
   return (
-    <>
+    <div className="wms-page admin-management-page">
       <PageHeading
         description="Quản lý phân cấp kho, nhân viên được phân công và tài khoản đăng nhập."
         eyebrow="System Administrator"
         title="Quản trị ứng dụng"
+      />
+      <ResourceOverview
+        description="Quản lý danh tính, phân công kho và rà soát hoạt động truy cập."
+        icon="admin"
+        metrics={[
+          { label: 'Nhân viên', value: employeesQuery.loading ? '…' : employeesQuery.error ? '—' : `${employees.length}`, tone: 'blue' },
+          { label: 'Phân công kho', value: assignmentsQuery.loading ? '…' : assignmentsQuery.error ? '—' : `${assignments.length}`, tone: 'teal' },
+          { label: 'Sự kiện audit tải về', value: auditLogsQuery.loading ? '…' : auditLogsQuery.error ? '—' : `${auditLogs.length}`, tone: 'violet' },
+          { label: 'Kho quản lý', value: warehousesQuery.loading ? '…' : warehousesQuery.error ? '—' : `${warehouses.length}`, tone: 'amber' },
+        ]}
+        title="Trung tâm quản trị"
       />
       {error ? <ErrorBanner message={error} onRetry={() => {
         reloadAll()
@@ -456,7 +467,7 @@ function AdminManagementPage({ user }: AdminManagementPageProps) {
           </>
         ) : <p>Chưa có kho để phân công.</p>}
       </section>
-    </>
+    </div>
   )
 }
 

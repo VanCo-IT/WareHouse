@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { DataTable, ErrorBanner, PageHeading } from '../components/Ui'
+import { DataTable, ErrorBanner, Icon, PageHeading } from '../components/Ui'
 import type { TableColumn } from '../components/Ui'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { getErrorMessage } from '../services/apiClient'
@@ -472,14 +472,30 @@ function ReportsPage() {
   }
 
   return (
-    <>
+    <div className="wms-page reports-page">
       <PageHeading
         description="Báo cáo truy vấn dữ liệu chứng từ và tồn kho đã ghi nhận; không bao gồm chứng từ nháp/hủy và không tính giá trị tiền."
         eyebrow="Phân tích vận hành"
         title="Báo cáo kho"
       />
 
-      <section className="panel" style={{ marginBottom: 18, padding: 20 }}>
+      <section className="report-intro-panel">
+        <span className="report-intro-icon"><Icon name="report" size={21} /></span>
+        <div>
+          <strong>{reportOptions.find((option) => option.key === report)?.label ?? 'Báo cáo kho'}</strong>
+          <p>Chọn phạm vi phân tích, sau đó xem dữ liệu đã ghi nhận hoặc xuất CSV trang hiện tại.</p>
+        </div>
+        <span className="report-live-state"><i /> Truy vấn trực tiếp</span>
+      </section>
+
+      <section className="panel report-filter-panel">
+        <div className="report-filter-heading">
+          <div>
+            <span className="report-filter-icon"><Icon name="inventory" size={16} /></span>
+            <strong>Điều kiện báo cáo</strong>
+          </div>
+          <span>Thay đổi bộ lọc sẽ tải lại kết quả</span>
+        </div>
         <div className="form-grid">
           <label className="form-field">
             <span>Loại báo cáo</span>
@@ -575,12 +591,13 @@ function ReportsPage() {
       {error ? <ErrorBanner message={error} onRetry={() => setReloadVersion((current) => current + 1)} /> : null}
 
       {result ? (
-        <section className="panel" style={{ padding: 20 }}>
-          <div className="report-summary">
-            {summary.map((item) => <span className="notice-box" key={item}>{item}</span>)}
-          </div>
-          <div className="table-actions" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
-            <strong>{info?.totalCount ?? 0} dòng phù hợp</strong>
+        <section className="panel report-result-panel">
+          <div className="report-result-heading">
+            <div>
+              <span className="report-section-eyebrow">RESULTS</span>
+              <h2>{reportOptions.find((option) => option.key === report)?.label ?? 'Báo cáo kho'}</h2>
+              <p>{info?.totalCount ?? 0} dòng phù hợp với điều kiện truy vấn</p>
+            </div>
             <button
               className="btn btn-secondary"
               disabled={table.rows.length === 0}
@@ -590,6 +607,16 @@ function ReportsPage() {
               Xuất CSV trang hiện tại
             </button>
           </div>
+          {summary.length > 0 ? (
+            <div className="report-summary">
+              {summary.map((item, index) => (
+                <div className={`report-summary-card report-summary-card-${index % 4}`} key={item}>
+                  <span className="report-summary-mark"><Icon name={report === 'overview' ? 'overview' : report === 'receipts' ? 'receiving' : report === 'shipments' ? 'outbound' : 'inventory'} size={16} /></span>
+                  <span>{item}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
           <DataTable
             columns={columns}
             emptyMessage={loading ? 'Đang tải dữ liệu báo cáo…' : 'Không có dữ liệu phù hợp với bộ lọc.'}
@@ -608,9 +635,9 @@ function ReportsPage() {
           ) : null}
         </section>
       ) : loading ? (
-        <section className="panel"><div className="table-message"><span className="spinner" aria-hidden="true" /> Đang tải báo cáo…</div></section>
+        <section className="panel report-loading-panel"><div className="table-message"><span className="spinner" aria-hidden="true" /> Đang tải báo cáo…</div></section>
       ) : null}
-    </>
+    </div>
   )
 }
 

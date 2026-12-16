@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ErrorBanner, Modal, PageHeading } from '../components/Ui'
+import { ErrorBanner, Icon, Modal, PageHeading } from '../components/Ui'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { getErrorMessage } from '../services/apiClient'
 import { requestApi } from '../services/requestApi'
@@ -471,12 +471,27 @@ function RequestsPage({ user }: RequestsPageProps) {
   }
 
   return (
-    <>
+    <div className="wms-page requests-page">
       <PageHeading
         description="Tạo yêu cầu cấp hàng, theo dõi duyệt, điều phối, xuất kho, nhận hàng và QC theo chứng từ thực tế."
         eyebrow="Workflow kho"
         title="Yêu cầu nhập – xuất"
       />
+      <section aria-label="Luồng yêu cầu và điều chuyển" className="request-workflow">
+        <div className="request-workflow-copy">
+          <span className="request-workflow-icon"><Icon name="request" size={20} /></span>
+          <span>
+            <strong>Điều phối yêu cầu liên kho</strong>
+            <small>Yêu cầu chỉ hoàn tất sau khi kho nhận QC đạt và ghi nhận tồn.</small>
+          </span>
+        </div>
+        <ol className="request-workflow-steps">
+          <li><span>01</span><strong>Yêu cầu</strong><small>Kho đích khai báo</small></li>
+          <li><span>02</span><strong>Duyệt &amp; phân bổ</strong><small>Kiểm tra nguồn hàng</small></li>
+          <li><span>03</span><strong>Xuất &amp; nhận</strong><small>Theo dõi lượng thực tế</small></li>
+          <li><span>04</span><strong>QC kho đích</strong><small>Chỉ Accepted cộng tồn</small></li>
+        </ol>
+      </section>
       {pageError ? <ErrorBanner message={pageError} onRetry={() => {
         setActionError(null)
         requestsQuery.reload()
@@ -861,7 +876,7 @@ function RequestsPage({ user }: RequestsPageProps) {
           ) : null}
         </Modal>
       ) : null}
-    </>
+    </div>
   )
 }
 

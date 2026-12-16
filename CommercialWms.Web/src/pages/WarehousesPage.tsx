@@ -6,6 +6,7 @@ import {
   Modal,
   NoticeBanner,
   PageHeading,
+  ResourceOverview,
   StatusBadge,
   ValidationSummary,
 } from '../components/Ui'
@@ -561,6 +562,9 @@ function WarehousesPage() {
     (currentWarehousePage - 1) * warehousePageSize,
     currentWarehousePage * warehousePageSize,
   )
+  const activeWarehouseCount = warehouses.filter((warehouse) => warehouse.isActive).length
+  const centralWarehouseCount = warehouses.filter((warehouse) => warehouse.warehouseType === 'Central').length
+  const branchWarehouseCount = warehouses.filter((warehouse) => warehouse.warehouseType === 'Branch').length
 
   const structure = structureQuery.data
   const displayedZones = structure ? filterStructure(structure.zones, locationSearch) : []
@@ -726,7 +730,7 @@ function WarehousesPage() {
   ]
 
   return (
-    <>
+    <div className="wms-page warehouses-page">
       <PageHeading
         action={
           <button className="btn btn-primary" onClick={() => setWarehouseDialog(null)} type="button">
@@ -735,6 +739,17 @@ function WarehousesPage() {
         }
         description="Quản lý nhiều kho và cấu trúc vị trí lưu trữ theo schema hiện có."
         title="Kho hàng và vị trí"
+      />
+      <ResourceOverview
+        description="Chọn một kho để quản lý cây vị trí: khu vực, dãy, kệ, tầng và bin."
+        icon="warehouse"
+        metrics={[
+          { label: 'Kho trong phạm vi', value: warehousesQuery.loading ? '…' : warehousesQuery.error ? '—' : `${warehouses.length}`, tone: 'blue' },
+          { label: 'Đang hoạt động', value: warehousesQuery.loading ? '…' : warehousesQuery.error ? '—' : `${activeWarehouseCount}`, tone: 'teal' },
+          { label: 'Kho trung tâm', value: warehousesQuery.loading ? '…' : warehousesQuery.error ? '—' : `${centralWarehouseCount}`, tone: 'violet' },
+          { label: 'Kho chi nhánh', value: warehousesQuery.loading ? '…' : warehousesQuery.error ? '—' : `${branchWarehouseCount}`, tone: 'amber' },
+        ]}
+        title="Mạng lưới kho"
       />
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
@@ -901,7 +916,7 @@ function WarehousesPage() {
           </dl>
         </Modal>
       ) : null}
-    </>
+    </div>
   )
 }
 

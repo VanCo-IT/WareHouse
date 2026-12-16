@@ -148,7 +148,7 @@ function LoginPage({ onAuthenticated }: LoginPageProps) {
               value={password}
             />
           </label>
-          <button disabled={busy} type="submit">
+          <button className="btn btn-primary auth-submit" disabled={busy} type="submit">
             {busy ? 'Đang xử lý...' : bootstrapMode ? 'Khởi tạo Admin' : 'Đăng nhập'}
           </button>
         </form>

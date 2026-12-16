@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import {
   DataTable,
   ErrorBanner,
+  Icon,
   Modal,
   NoticeBanner,
   PageHeading,
@@ -605,6 +606,14 @@ function ProductsPage() {
   const categories = categoriesQuery.data ?? EMPTY_CATEGORIES
   const brands = brandsQuery.data ?? EMPTY_BRANDS
   const units = unitsQuery.data ?? EMPTY_UNITS
+  const activeProductCount = products.filter((product) => product.isActive).length
+  const perishableProductCount = products.filter((product) => product.isPerishable).length
+  const productMetrics = [
+    { label: 'Tổng sản phẩm', value: products.length, icon: 'product' as const, tone: 'blue' },
+    { label: 'Đang kinh doanh', value: activeProductCount, icon: 'overview' as const, tone: 'teal' },
+    { label: 'Hàng cần bảo quản', value: perishableProductCount, icon: 'inventory' as const, tone: 'amber' },
+    { label: 'Danh mục liên kết', value: new Set(products.map((product) => product.categoryId)).size, icon: 'category' as const, tone: 'violet' },
+  ]
 
   const filtered = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase('vi')
@@ -709,7 +718,7 @@ function ProductsPage() {
   ]
 
   return (
-    <>
+    <div className="wms-page products-page">
       <PageHeading
         action={
           <button className="btn btn-primary" onClick={() => setDialogProduct(null)} type="button">
@@ -719,6 +728,23 @@ function ProductsPage() {
         description="Tra cứu và quản lý thông tin sản phẩm trong danh mục WMS."
         title="Sản phẩm"
       />
+      <section aria-label="Thống kê danh mục sản phẩm" className="products-overview">
+        <div className="products-overview-copy">
+          <span className="products-overview-icon"><Icon name="product" size={22} /></span>
+          <span>
+            <strong>Danh mục hàng hóa</strong>
+            <small>Đơn vị cơ sở và quy cách đóng gói được quản lý theo từng SKU.</small>
+          </span>
+        </div>
+        <div className="products-metrics">
+          {productMetrics.map((metric) => (
+            <div className={`products-metric products-metric-${metric.tone}`} key={metric.label}>
+              <span className="products-metric-icon"><Icon name={metric.icon} size={16} /></span>
+              <span><strong>{query.loading ? '…' : query.error ? '—' : metric.value.toLocaleString('vi-VN')}</strong><small>{metric.label}</small></span>
+            </div>
+          ))}
+        </div>
+      </section>
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
       {query.error ? <ErrorBanner message={query.error} onRetry={query.reload} /> : null}
@@ -784,7 +810,7 @@ function ProductsPage() {
           product={detailsProduct}
         />
       ) : null}
-    </>
+    </div>
   )
 }
 

@@ -379,3 +379,55 @@ Mọi migration khác phải được phân loại bằng `__EFMigrationsHistory
 - Regression tests bổ sung: tổng hợp nhiều balance qua hai kho, lọc warehouse scope, trạng thái chưa có balance và 404 cho product không tồn tại. Backend tests **113/113 PASS**; API build **PASS** (còn nullable warning hiện hữu `ReportsService.cs:474`). Frontend build **PASS**, lint **PASS**. Vite tiếp tục cảnh báo bundle JS khoảng 558 kB vượt 500 kB. `git diff --check` **PASS**.
 - Không kết nối hoặc sửa database; không chạy migration/seed; không đổi nghiệp vụ Receiving/Outbound.
 - Files thay đổi: `CommercialWms.Api/Contracts/Inventory/ProductInventorySummaryResponse.cs`, `Contracts/Products/ProductDetailContracts.cs`, `Controllers/InventoryController.cs`, `Controllers/ProductsController.cs`, `Services/IInventoryService.cs`, `Services/InventoryService.cs`, `CommercialWms.Api.Tests/InventoryServiceTests.cs`, `CommercialWms.Web/src/pages/ProductsPage.tsx`, `src/index.css`, `src/services/catalogApi.ts`, `src/services/inventoryApi.ts`, `src/types/contracts.ts` và hồ sơ này.
+
+## P. 2026-12-15 — Đồng bộ giao diện Modern Warehouse Dashboard
+
+- Tạo lớp giao diện dùng chung trong `CommercialWms.Web/src/index.css`: palette sáng xanh-xám, sidebar sáng và trạng thái điều hướng rõ, bề mặt/panel, typography, bảng, trường nhập liệu, nút, badge, modal và responsive desktop/tablet/mobile. Các bố cục riêng của từng trang được giữ lại; không thay đổi API, quyền, menu filtering, pin theo tài khoản hoặc nghiệp vụ.
+- Dashboard bổ sung biểu đồ thanh so sánh số phiếu nhập và đơn xuất từ dữ liệu API; biểu đồ hiển thị loading/error/empty state, không dựng số giả. Thẻ tồn kho hiển thị số dòng balance theo lot/vị trí thay vì cộng lượng base-unit không đồng nhất giữa các sản phẩm.
+- Chuẩn hóa nút đăng nhập/khôi phục phiên theo button styles hiện có. Không thêm thư viện UI, không sửa backend/schema/database, không migration/seed.
+- Frontend `npm run build`: **PASS**; Vite cảnh báo bundle JS khoảng 559.87 kB vượt 500 kB. `npm run lint`: **PASS**. `git diff --check`: **PASS**. Kiểm tra browser viewport 390px và 768px không có tràn ngang trên màn hình đăng nhập.
+- Giới hạn kiểm tra: API demo-account trả HTTP 500 trong phiên kiểm tra, nên chưa thể đăng nhập để xác minh trực quan từng trang và role theo dữ liệu thật; không chạy API/backend để tránh kết nối ngoài ý muốn tới database. Các luồng nghiệp vụ/API không bị sửa.
+- Files thay đổi: `CommercialWms.Web/src/index.css`, `src/pages/DashboardPage.tsx`, `src/pages/LoginPage.tsx`, `src/App.tsx` và hồ sơ này.
+
+## Q. 2026-12-15 — Redesign cấu trúc các trang nghiệp vụ và quản trị
+
+- Tiếp tục sau Dashboard: thêm bố cục theo workflow riêng cho Receiving và Outbound; phân cấp tổng quan catalog cho Products; ngữ cảnh tồn kho và lịch sử cho Inventory; luồng yêu cầu → điều phối → QC cho Requests; phần giới thiệu, bộ lọc và kết quả riêng cho Reports. Không ép các trang thành cùng một layout bảng.
+- Hoàn thiện nhóm danh mục/quản trị: trang kho làm nổi bật lựa chọn kho và cây vị trí; nhà cung cấp có hồ sơ chi tiết riêng với liên hệ/sản phẩm cung ứng; khách hàng phân nhóm hồ sơ, loại khách và địa chỉ; Brands, Categories, Countries, Currencies, Units và Manufacturers có phần tổng quan riêng; External Dispatch trình bày các bước duyệt → soạn/giữ → QC → xác nhận xuất; Admin Management nhóm tổng quan tài khoản nhân sự, phân công kho và audit.
+- Component `ResourceOverview` dùng các con số có sẵn từ API/page state, có trạng thái loading/error và không tạo số liệu mẫu. Workflow cards chỉ mô tả trình tự nghiệp vụ đã có; giữ nguyên route, request/response, validation, quyền, handlers và nội dung thao tác hiện hữu. CSS mới theo scope trang và có breakpoint mobile/tablet.
+- Frontend build **PASS**; lint **PASS**. Vite cảnh báo bundle JS **585.23 kB** vượt ngưỡng 500 kB. `git diff --check` **PASS**. Không sửa backend/database, không migration/seed, không commit/push.
+- Chưa chụp được ảnh trang nghiệp vụ có xác thực: phiên hiện tại không có session đăng nhập hợp lệ; API demo-account từng trả HTTP 500. Không giả lập token/session hoặc khởi động backend có thể kết nối database. Cần xác minh lại ảnh và luồng theo vai trò khi môi trường đăng nhập khả dụng.
+- Files thay đổi cho đợt này: `CommercialWms.Web/src/components/Ui.tsx`, `src/index.css`, `src/pages/ReceivingPage.tsx`, `OutboundPage.tsx`, `ProductsPage.tsx`, `InventoryPage.tsx`, `RequestsPage.tsx`, `ReportsPage.tsx`, `WarehousesPage.tsx`, `SuppliersPage.tsx`, `SupplierDetailPage.tsx`, `ExternalDispatchPage.tsx`, `AdminManagementPage.tsx`, `CustomersPage.tsx`, `ReferenceCatalogPage.tsx`, `BrandsPage.tsx`, `CategoriesPage.tsx` và hồ sơ này. Các thay đổi Dashboard/layout/auth có từ giai đoạn trước vẫn được giữ nguyên.
+
+## R. 2026-12-15 — Thu gọn Dashboard và rà soát responsive
+
+- Giữ nguyên phong cách hero/KPI/chart hiện tại, thu chiều cao hero và KPI, giảm icon, padding và khoảng cách; rút gọn biểu đồ theo chiều dọc nhưng vẫn giữ nhãn, tooltip SVG, chú thích, thống kê kho và hoạt động tồn kho. Không dùng CSS zoom, không xóa dữ liệu hay thành phần nghiệp vụ.
+- Chỉ áp dụng padding đầu/cuối nội dung gọn hơn khi đang ở route Dashboard; menu, thứ tự ghim, API, authorization và warehouse scope không thay đổi.
+- `npm run build`: **PASS**; `npm run lint`: **PASS**; `git diff --check`: **PASS**. Bundle JS **585.30 kB**, Vite còn cảnh báo vượt ngưỡng 500 kB.
+- Kiểm tra viewport 1440, 1366, 768 và 390px bằng Vite local: trang đăng nhập không tràn ngang ở cả bốn kích thước. Chưa thể kiểm tra trực quan Dashboard/trang nghiệp vụ sau xác thực do không có phiên hợp lệ; không giả lập đăng nhập hoặc gọi backend để tránh tác động dữ liệu. Backend/API/database/migration không bị thay đổi.
+- Files thay đổi: `CommercialWms.Web/src/layouts/AppLayout.tsx`, `src/pages/DashboardPage.tsx`, `src/index.css` và hồ sơ này.
+
+## S. 2026-12-15 — Redesign trang Receiving
+
+- Thay phần đầu trang bằng header gọn, trạng thái đồng bộ theo truy vấn tab hiện tại và CTA thật cho tạo đơn mua/phiếu nhập. Dải workflow thể hiện đúng các bước đơn mua duyệt → tạo phiếu → kiểm nhận → QC → put-away; bỏ banner cảnh báo lớn và chuyển thông tin ghi tồn vào phần mô tả ngắn.
+- KPI nhỏ gọn đổi theo tab, chỉ đếm các trạng thái có trong API và ghi rõ là kết quả hiện tại; khoảng ngày sai hiển thị `—` thay vì tổng giả. Không có chỉ số “chờ QC” riêng trong list DTO nên không tự suy diễn.
+- Bảng là vùng chính: tabs phiếu/đơn, tìm kiếm, filter trạng thái/nhà cung cấp/kho/ngày, số dòng hàng, badge theo trạng thái, hover/selected row và action “Mở phiếu”. API hiện không cung cấp sort hoặc pagination nên không thêm điều khiển giả. List dùng `lineCount` thay cho tổng quantity đa đơn vị để tránh cộng số liệu không cùng đơn vị.
+- Chi tiết được chia nhóm thông tin phiếu, sản phẩm/số lượng và lịch sử QC; giữ nguyên thao tác check-in, QC, put-away/xác nhận nhập, hủy phiếu, tạo đơn, gửi duyệt và duyệt đơn cùng validation/API hiện tại. DTO chi tiết không trả phân bổ lot/bin sau khi xác nhận nên không bổ sung dữ liệu suy diễn; lot/bin vẫn được chọn trong luồng xác nhận put-away đang có.
+- CSS chỉ thêm scope `.receiving-page`/`receiving-detail-dialog`; responsive có bố cục desktop, tablet và mobile, bảng cuộn ngang có kiểm soát. `npm run build`: **PASS**; `npm run lint`: **PASS**; `git diff --check`: **PASS**. Vite cảnh báo bundle JS **587.11 kB** vượt ngưỡng 500 kB.
+- Không thể kiểm tra/chụp trang Receiving đã đăng nhập ở 1440/1366/768/390px vì không có session xác thực và không dùng backend/API để tránh tác động dữ liệu. Build đã xác nhận TypeScript; cần kiểm tra trực quan trong môi trường có tài khoản hợp lệ.
+- Chỉ sửa `CommercialWms.Web/src/pages/ReceivingPage.tsx`, CSS scope Receiving trong `CommercialWms.Web/src/index.css` và hồ sơ này. Không thay đổi trang khác, backend, API contract, database, migration, seed hoặc nghiệp vụ.
+
+## Q. 2026-12-15 — Hoàn thiện visual Dashboard
+
+- Dashboard có hero header đậm màu, trạng thái đồng bộ theo kết quả tải API, 8 KPI cards nhiều màu nhấn/icon, chart cột SVG có lưới, trục, legend và tooltip (`title`) theo số chứng từ thực từ API. Chart ghi rõ đây là so sánh tổng số, không phải xu hướng thời gian; trạng thái rỗng/lỗi/loading không dùng số giả.
+- Bổ sung thống kê kho (tổng, đang hoạt động, trung tâm, chi nhánh) và danh sách tối đa 4 kho, dựa trên `GET /api/Warehouses` đã giới hạn theo warehouse scope. Hoạt động gần đây lấy 6 giao dịch mới nhất từ Inventory API; số lượng ghi rõ theo đơn vị cơ sở.
+- Sidebar dùng SVG icon nội tuyến, active/hover rõ; header thể hiện trang hiện tại và initials theo username. Liên kết Tổng quan trỏ đúng `/dashboard` thay vì `/` vốn chuyển hướng theo trang mặc định; pin cũ lưu bằng `/` được đọc như `/dashboard`. Không đổi route authorization hay API.
+- Responsive đã định kiểu cho desktop/tablet/mobile. `npm run build`: **PASS**; `npm run lint`: **PASS**; `git diff --check`: **PASS**. Bundle JS khoảng 569.46 kB, vẫn có cảnh báo Vite vượt 500 kB.
+- Đã mở browser ở `/dashboard` desktop 1440px và mobile 390px, nhưng ứng dụng chuyển về Login do chưa có phiên xác thực; API tài khoản demo trả HTTP 500. Ảnh chụp được là màn Login, không phải Dashboard. Không giả lập token/data hoặc khởi động backend để tránh thao tác ngoài phạm vi; vì vậy visual Dashboard với dữ liệu thật và theo từng vai trò vẫn cần kiểm tra khi API/đăng nhập hoạt động.
+- Không sửa backend/nghiệp vụ/database, không migration/seed, không commit/push.
+- Files thay đổi trong lượt này: `CommercialWms.Web/src/components/Ui.tsx`, `src/layouts/AppLayout.tsx`, `src/pages/DashboardPage.tsx`, `src/index.css` và hồ sơ này.
+
+## T. 2026-12-15 — Tinh chỉnh màu Receiving
+
+- Bổ sung màu route-scoped cho sidebar/header Receiving, nút chính/phụ, filter/search, tabs, KPI, workflow, bảng và nhóm chi tiết/QC; nền phụ dùng các sắc xanh-xám nhạt.
+- Badge phản ánh trạng thái thật: success cho Accepted/Approved/Pass, warning cho Submitted/partial/Pending, progress cho Checking, danger cho Rejected/Failed/Cancelled và neutral cho Draft/NotApplicable.
+- Chỉ đổi màu; giữ nguyên kích thước, bố cục, API, thao tác và nghiệp vụ. CSS route scope không ảnh hưởng trang khác.
