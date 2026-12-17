@@ -10,12 +10,51 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace CommercialWms.Api.Tests;
 
 public sealed class ReportsServiceTests
 {
+    [Fact]
+    public async Task ReportsController_HidesUnexpectedExceptionDetails()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<CommercialWmsDbContext>()
+            .UseSqlite(connection)
+            .AddInterceptors(new SqliteIdentityTypeInterceptor())
+            .Options;
+        await using var context = new CommercialWmsDbContext(options);
+        await context.Database.EnsureCreatedAsync();
+        var controller = new ReportsController(
+            new ThrowingReportsService(),
+            new WarehouseScopeAuthorizationService(context),
+            NullLogger<ReportsController>.Instance);
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                    [new Claim("warehouse_scope", "1:Manager")],
+                    "test"))
+            }
+        };
+        controller.HttpContext.Request.Path = "/api/reports/overview";
+
+        var result = await controller.GetOverview(
+            new ReportRangeQuery(),
+            CancellationToken.None);
+
+        var problem = Assert.IsType<ProblemDetails>(
+            Assert.IsType<ObjectResult>(result.Result).Value);
+        Assert.Equal(StatusCodes.Status500InternalServerError, problem.Status);
+        Assert.Equal("Report query failed", problem.Title);
+        Assert.DoesNotContain("TRANSLATION_SECRET", problem.Detail);
+        Assert.Equal("/api/reports/overview", problem.Instance);
+    }
+
     [Fact]
     public async Task ReceiptReport_ExcludesDraftAndCancelledReceipts()
     {
@@ -39,7 +78,8 @@ public sealed class ReportsServiceTests
 
         var controller = new ReportsController(
             service,
-            new WarehouseScopeAuthorizationService(context));
+            new WarehouseScopeAuthorizationService(context),
+            NullLogger<ReportsController>.Instance);
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext
@@ -64,6 +104,114 @@ public sealed class ReportsServiceTests
             new ReceiptReportQuery { Page = 1, PageSize = 25 },
             CancellationToken.None);
         Assert.IsType<ForbidResult>(unassignedResult.Result);
+    }
+
+    [Fact]
+    public async Task Overview_AggregatesTransactionTypesAndStockWithoutMaterializingRawRows()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        connection.CreateFunction("sysutcdatetime", () => DateTime.UtcNow);
+        await using var context = await CreateReceiptContextAsync(connection);
+
+        context.Countries.Add(new Country
+        {
+            CountryId = 2,
+            CountryCode = "JP",
+            CountryName = "Japan"
+        });
+        context.Manufacturers.Add(new Manufacturer
+        {
+            ManufacturerId = 1,
+            ManufacturerCode = "MFR-TST",
+            ManufacturerName = "Test Manufacturer",
+            CountryId = 2
+        });
+        context.ProductUnits.Add(new ProductUnit
+        {
+            ProductUnitId = 2,
+            ProductId = 1,
+            UnitId = 1,
+            ConversionToBase = 1,
+            IsBaseUnit = true
+        });
+        context.WarehouseZones.Add(new WarehouseZone
+        {
+            ZoneId = 1,
+            WarehouseId = 1,
+            ZoneCode = "Z1",
+            ZoneName = "Zone 1"
+        });
+        context.WarehouseAisles.Add(new WarehouseAisle
+        {
+            AisleId = 1,
+            ZoneId = 1,
+            AisleCode = "A1"
+        });
+        context.WarehouseRacks.Add(new WarehouseRack
+        {
+            RackId = 1,
+            AisleId = 1,
+            RackCode = "R1"
+        });
+        context.WarehouseShelves.Add(new WarehouseShelf
+        {
+            ShelfId = 1,
+            RackId = 1,
+            ShelfCode = "S1"
+        });
+        context.WarehouseBins.Add(new WarehouseBin
+        {
+            BinId = 1,
+            ShelfId = 1,
+            BinCode = "B1",
+            IsActive = true
+        });
+        context.InventoryLots.Add(new InventoryLot
+        {
+            LotId = 1,
+            LotCode = "LOT-TST",
+            ProductId = 1,
+            ManufacturerId = 1,
+            CountryId = 2,
+            CreatedAt = new DateTime(2026, 1, 1)
+        });
+        context.InventoryBalances.Add(new InventoryBalance
+        {
+            BalanceId = 1,
+            LotId = 1,
+            BinId = 1,
+            QuantityOnHand = 10,
+            QuantityReserved = 3,
+            UpdatedAt = new DateTime(2026, 1, 2)
+        });
+        context.InventoryTransactions.Add(new InventoryTransaction
+        {
+            TransactionId = 1,
+            LotId = 1,
+            WarehouseId = 1,
+            BinId = 1,
+            TransactionType = "Receipt",
+            QuantityChange = 10,
+            OccurredAt = new DateTime(2026, 1, 2)
+        });
+        await context.SaveChangesAsync();
+
+        var report = await new ReportsService(context).GetOverviewAsync(
+            new ReportRangeQuery(),
+            CancellationToken.None);
+
+        Assert.Equal(2, report.PostedReceiptCount);
+        Assert.Equal(0, report.ShippedDeliveryCount);
+        Assert.Equal(1, report.InventoryBalanceCount);
+        var transaction = Assert.Single(report.Transactions);
+        Assert.Equal("Receipt", transaction.TransactionType);
+        Assert.Equal(1, transaction.Count);
+        var stock = Assert.Single(report.StockByProduct);
+        Assert.Equal(10m, stock.QuantityOnHand);
+        Assert.Equal(3m, stock.QuantityReserved);
+        Assert.Equal(7m, stock.QuantityAvailable);
+        Assert.Equal("EA", stock.BaseUnitCode);
     }
 
     private static async Task<CommercialWmsDbContext> CreateReceiptContextAsync(SqliteConnection connection)
@@ -186,6 +334,52 @@ public sealed class ReportsServiceTests
             AcceptedQuantity = 6,
             RejectedQuantity = 2
         };
+    }
+
+    private sealed class ThrowingReportsService : IReportsService
+    {
+        public Task<ReportOverviewResponse> GetOverviewAsync(
+            ReportRangeQuery query,
+            CancellationToken cancellationToken,
+            int[]? warehouseScope = null) =>
+            Task.FromException<ReportOverviewResponse>(
+                new InvalidOperationException("TRANSLATION_SECRET"));
+
+        public Task<ReceiptReportResponse> GetReceiptsAsync(
+            ReceiptReportQuery query,
+            CancellationToken cancellationToken,
+            int[]? warehouseScope = null) =>
+            throw new NotImplementedException();
+
+        public Task<ShipmentReportResponse> GetShipmentsAsync(
+            ShipmentReportQuery query,
+            CancellationToken cancellationToken,
+            int[]? warehouseScope = null) =>
+            throw new NotImplementedException();
+
+        public Task<ReportPage<StockAlertRow>> GetStockAlertsAsync(
+            StockAlertQuery query,
+            CancellationToken cancellationToken,
+            int[]? warehouseScope = null) =>
+            throw new NotImplementedException();
+
+        public Task<ReportPage<ExpiryAlertRow>> GetExpiryAlertsAsync(
+            ExpiryAlertQuery query,
+            CancellationToken cancellationToken,
+            int[]? warehouseScope = null) =>
+            throw new NotImplementedException();
+
+        public Task<ReportPage<SlowMovingRow>> GetSlowMovingAsync(
+            SlowMovingQuery query,
+            CancellationToken cancellationToken,
+            int[]? warehouseScope = null) =>
+            throw new NotImplementedException();
+
+        public Task<ReportPage<StockCountReportRow>> GetStockCountsAsync(
+            StockCountReportQuery query,
+            CancellationToken cancellationToken,
+            int[]? warehouseScope = null) =>
+            throw new NotImplementedException();
     }
 
     private sealed class SqliteIdentityTypeInterceptor : DbCommandInterceptor

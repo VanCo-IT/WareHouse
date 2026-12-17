@@ -78,11 +78,18 @@ public sealed class ReportsService(CommercialWmsDbContext dbContext) : IReportsS
             transactions = transactions.Where(item => item.ProductId == query.ProductId.Value);
         }
 
-        var transactionCounts = await transactions
+        var transactionCountRows = await transactions
             .GroupBy(item => item.movement.TransactionType)
-            .Select(group => new ReportTransactionCount(group.Key, group.Count()))
-            .OrderBy(item => item.TransactionType)
+            .Select(group => new
+            {
+                TransactionType = group.Key,
+                Count = group.Count()
+            })
             .ToListAsync(cancellationToken);
+        var transactionCounts = transactionCountRows
+            .OrderBy(item => item.TransactionType, StringComparer.Ordinal)
+            .Select(item => new ReportTransactionCount(item.TransactionType, item.Count))
+            .ToArray();
 
         var balanceRows =
             from balance in dbContext.InventoryBalances.AsNoTracking()

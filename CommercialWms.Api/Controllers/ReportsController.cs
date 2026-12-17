@@ -9,7 +9,8 @@ namespace CommercialWms.Api.Controllers;
 [Route("api/reports")]
 public sealed class ReportsController(
     IReportsService reportsService,
-    WarehouseScopeAuthorizationService warehouseAuthorization) : ControllerBase
+    WarehouseScopeAuthorizationService warehouseAuthorization,
+    ILogger<ReportsController> logger) : ControllerBase
 {
     [HttpGet("overview")]
     [ProducesResponseType(typeof(ReportOverviewResponse), StatusCodes.Status200OK)]
@@ -107,6 +108,20 @@ public sealed class ReportsController(
                 Status = StatusCodes.Status400BadRequest,
                 Title = "Invalid report filter",
                 Detail = exception.Message,
+                Instance = HttpContext.Request.Path
+            });
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(
+                exception,
+                "Unexpected report query failure for {ReportPath}",
+                HttpContext.Request.Path);
+            return StatusCode(StatusCodes.Status500InternalServerError, new ProblemDetails
+            {
+                Status = StatusCodes.Status500InternalServerError,
+                Title = "Report query failed",
+                Detail = "The report could not be generated. Please try again or contact a system administrator.",
                 Instance = HttpContext.Request.Path
             });
         }
