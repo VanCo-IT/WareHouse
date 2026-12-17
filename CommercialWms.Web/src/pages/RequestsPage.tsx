@@ -163,6 +163,7 @@ function RequestsPage({ user }: RequestsPageProps) {
   const [pageSize, setPageSize] = useState(10)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [editingDraftId, setEditingDraftId] = useState<number | null>(null)
+  const createPanelRef = useRef<HTMLDetailsElement>(null)
   const [requestType, setRequestType] = useState<WmsRequestType>('Inbound')
   const [warehouseId, setWarehouseId] = useState('')
   const [destinationWarehouseId, setDestinationWarehouseId] = useState('')
@@ -476,6 +477,20 @@ function RequestsPage({ user }: RequestsPageProps) {
         description="Tạo yêu cầu cấp hàng, theo dõi duyệt, điều phối, xuất kho, nhận hàng và QC theo chứng từ thực tế."
         eyebrow="Workflow kho"
         title="Yêu cầu nhập – xuất"
+        action={editingDraftId === null ? (
+          <button
+            className="btn btn-primary request-create-action"
+            onClick={() => {
+              if (createPanelRef.current) {
+                createPanelRef.current.open = true
+                createPanelRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }
+            }}
+            type="button"
+          >
+            <span aria-hidden="true">+</span> Tạo yêu cầu mới
+          </button>
+        ) : null}
       />
       <section aria-label="Luồng yêu cầu và điều chuyển" className="request-workflow">
         <div className="request-workflow-copy">
@@ -497,8 +512,21 @@ function RequestsPage({ user }: RequestsPageProps) {
         requestsQuery.reload()
         detailQuery.reload()
       }} /> : null}
-      <details className="panel request-create-panel" open={editingDraftId !== null || undefined}>
-        <summary>{editingDraftId === null ? 'Tạo yêu cầu mới' : 'Chỉnh sửa bản nháp'}</summary>
+      <details
+        className="panel request-create-panel"
+        open={editingDraftId !== null || undefined}
+        ref={createPanelRef}
+      >
+        <summary>
+          <span aria-hidden="true" className="request-create-summary-icon">{editingDraftId === null ? '+' : '✎'}</span>
+          <span className="request-create-summary-copy">
+            <strong>{editingDraftId === null ? 'Tạo yêu cầu mới' : 'Chỉnh sửa bản nháp'}</strong>
+            <small>{editingDraftId === null
+              ? 'Khai báo loại yêu cầu, kho xử lý và các dòng sản phẩm.'
+              : 'Cập nhật thông tin của yêu cầu đang ở trạng thái bản nháp.'}</small>
+          </span>
+          <span aria-hidden="true" className="request-create-summary-toggle">⌄</span>
+        </summary>
         <form className="form-stack" onSubmit={(event) => void createRequest(event)}>
           <div className="request-form-grid">
             <label className="form-field"><span>Loại yêu cầu</span>
@@ -566,6 +594,7 @@ function RequestsPage({ user }: RequestsPageProps) {
         <button
           aria-pressed={!statusFilter}
           className={`request-status-kpi${!statusFilter ? ' is-active' : ''}`}
+          data-status="all"
           onClick={() => {
             setStatusFilter('')
             setPage(1)
@@ -578,6 +607,7 @@ function RequestsPage({ user }: RequestsPageProps) {
           <button
             aria-pressed={statusFilter === status}
             className={`request-status-kpi${statusFilter === status ? ' is-active' : ''}`}
+            data-status={status.toLocaleLowerCase()}
             key={status}
             onClick={() => {
               setStatusFilter(statusFilter === status ? '' : status)

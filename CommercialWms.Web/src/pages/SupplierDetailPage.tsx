@@ -7,7 +7,6 @@ import {
   Modal,
   NoticeBanner,
   PageHeading,
-  ResourceOverview,
   StatusBadge,
   ValidationSummary,
 } from '../components/Ui'
@@ -25,6 +24,7 @@ import type {
   SupplierProductUpdateRequest,
   SupplierResponse,
 } from '../types/contracts'
+import './SuppliersPage.css'
 
 type ContactDialog = SupplierContactResponse | null | undefined
 type SupplierProductDialog = SupplierProductResponse | null | undefined
@@ -402,16 +402,20 @@ function SupplierDetailPage() {
         eyebrow="Đối tác"
         title={supplier?.supplierName ?? (supplierQuery.loading ? 'Đang tải…' : 'Chi tiết nhà cung cấp')}
       />
-      <ResourceOverview
-        description="Liên kết liên hệ và danh mục cung ứng được lưu trong hồ sơ đối tác."
-        icon="supplier"
-        metrics={[
-          { label: 'Liên hệ', value: contactsQuery.loading ? '…' : contactsQuery.error ? '—' : `${contacts.length}`, tone: 'blue' },
-          { label: 'Sản phẩm liên kết', value: supplierProductsQuery.loading ? '…' : supplierProductsQuery.error ? '—' : `${supplierProducts.length}`, tone: 'teal' },
-          { label: 'Liên kết đang hoạt động', value: supplierProductsQuery.loading ? '…' : supplierProductsQuery.error ? '—' : `${supplierProducts.filter((item) => item.isActive).length}`, tone: 'violet' },
-        ]}
-        title="Hồ sơ cung ứng"
-      />
+      <section aria-label="Tổng quan hồ sơ nhà cung cấp" className="supplier-detail-summary-strip">
+        <div>
+          <strong>{contactsQuery.loading ? '…' : contactsQuery.error ? '—' : contacts.length}</strong>
+          <span>Liên hệ</span>
+        </div>
+        <div data-tone="green">
+          <strong>{supplierProductsQuery.loading ? '…' : supplierProductsQuery.error ? '—' : supplierProducts.length}</strong>
+          <span>Sản phẩm liên kết</span>
+        </div>
+        <div data-tone="violet">
+          <strong>{supplierProductsQuery.loading ? '…' : supplierProductsQuery.error ? '—' : supplierProducts.filter((item) => item.isActive).length}</strong>
+          <span>Liên kết hoạt động</span>
+        </div>
+      </section>
       {supplierQuery.error ? <ErrorBanner message={supplierQuery.error} onRetry={supplierQuery.reload} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
@@ -424,8 +428,10 @@ function SupplierDetailPage() {
             <div className="supplier-summary-items">
               <span>{supplier.email ?? 'Chưa có email'}</span>
               <span>{supplier.phone ?? 'Chưa có số điện thoại'}</span>
-              <span>CountryId: {supplier.countryId}</span>
+              <span>Mã quốc gia: {supplier.countryId}</span>
+              {supplier.taxCode ? <span>MST: {supplier.taxCode}</span> : null}
             </div>
+            {supplier.address ? <p className="supplier-summary-address">{supplier.address}</p> : null}
           </div>
           <StatusBadge active={supplier.isActive} />
         </section>

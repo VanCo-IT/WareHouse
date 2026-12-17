@@ -7,7 +7,6 @@ import {
   Modal,
   NoticeBanner,
   PageHeading,
-  ResourceOverview,
 } from '../components/Ui'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { getErrorMessage } from '../services/apiClient'
@@ -23,6 +22,7 @@ import type {
   OutboundProductOptionResponse,
 } from '../types/contracts'
 import type { AuthenticatedUserResponse } from './LoginPage'
+import './ExternalDispatchPage.css'
 
 const EMPTY_DISPATCHES: ExternalDispatchListItemResponse[] = []
 const EMPTY_OPTIONS: OutboundOptionsResponse = {
@@ -52,6 +52,17 @@ function statusLabel(status: string) {
     Delivered: 'Đã giao',
     Cancelled: 'Đã hủy',
   } as Record<string, string>)[status] ?? status
+}
+
+function statusTone(status: string) {
+  return ({
+    Draft: 'draft',
+    Approved: 'approved',
+    Picking: 'picking',
+    Shipped: 'shipped',
+    Delivered: 'delivered',
+    Cancelled: 'cancelled',
+  } as Record<string, string>)[status] ?? 'draft'
 }
 
 function formatQuantity(quantity: number) {
@@ -92,8 +103,14 @@ function DispatchLineEditor({
   }
 
   return (
-    <div className="panel" style={{ padding: 16 }}>
-      <div className="form-grid">
+    <div className="external-dispatch-line-card">
+      <div className="external-dispatch-line-heading">
+        <span>Dòng hàng</span>
+        {canRemove ? (
+          <button className="btn btn-secondary btn-small" onClick={onRemove} type="button">Xóa dòng</button>
+        ) : null}
+      </div>
+      <div className="external-dispatch-line-grid">
         <label className="form-field">
           <span>Sản phẩm <b>*</b></span>
           <select
@@ -157,11 +174,6 @@ function DispatchLineEditor({
             value={line.quantity}
           />
         </label>
-      </div>
-      <div className="row-actions" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
-        {canRemove ? (
-          <button className="btn btn-secondary btn-small" onClick={onRemove} type="button">Xóa dòng</button>
-        ) : null}
       </div>
     </div>
   )
@@ -239,33 +251,39 @@ function CreateExternalDispatchDialog({
       title="Tạo phiếu xuất ngoài"
       wide
     >
-      <form className="form-stack" onSubmit={event => void submit(event)}>
+      <form className="form-stack external-dispatch-create-form" onSubmit={event => void submit(event)}>
         {error ? <ErrorBanner message={error} /> : null}
-        <div className="form-grid">
-          <label className="form-field">
-            <span>Kho xuất <b>*</b></span>
-            <select onChange={event => setWarehouseId(Number(event.target.value))} required value={warehouseId || ''}>
-              <option value="">Chọn kho</option>
-              {options.warehouses.map(item => (
-                <option key={item.warehouseId} value={item.warehouseId}>{item.warehouseCode} — {item.warehouseName}</option>
-              ))}
-            </select>
-          </label>
-          <label className="form-field">
-            <span>Người nhận <b>*</b></span>
-            <input maxLength={120} onChange={event => setRecipientName(event.target.value)} required value={recipientName} />
-          </label>
-          <label className="form-field">
-            <span>Địa chỉ nhận <b>*</b></span>
-            <input maxLength={300} onChange={event => setRecipientAddress(event.target.value)} required value={recipientAddress} />
-          </label>
-          <label className="form-field">
-            <span>Lý do xuất <b>*</b></span>
-            <input maxLength={500} onChange={event => setReason(event.target.value)} required value={reason} />
-          </label>
-        </div>
-        <div className="row-actions" style={{ justifyContent: 'space-between' }}>
-          <strong>Hàng xuất theo lô / vị trí</strong>
+        <fieldset className="external-dispatch-form-section">
+          <legend>Thông tin phiếu</legend>
+          <div className="external-dispatch-form-grid">
+            <label className="form-field">
+              <span>Kho xuất <b>*</b></span>
+              <select onChange={event => setWarehouseId(Number(event.target.value))} required value={warehouseId || ''}>
+                <option value="">Chọn kho</option>
+                {options.warehouses.map(item => (
+                  <option key={item.warehouseId} value={item.warehouseId}>{item.warehouseCode} — {item.warehouseName}</option>
+                ))}
+              </select>
+            </label>
+            <label className="form-field">
+              <span>Người nhận <b>*</b></span>
+              <input maxLength={120} onChange={event => setRecipientName(event.target.value)} required value={recipientName} />
+            </label>
+            <label className="form-field">
+              <span>Địa chỉ nhận <b>*</b></span>
+              <input maxLength={300} onChange={event => setRecipientAddress(event.target.value)} required value={recipientAddress} />
+            </label>
+            <label className="form-field">
+              <span>Lý do xuất <b>*</b></span>
+              <input maxLength={500} onChange={event => setReason(event.target.value)} required value={reason} />
+            </label>
+          </div>
+        </fieldset>
+        <div className="external-dispatch-lines-heading">
+          <div>
+            <span>DỮ LIỆU XUẤT</span>
+            <strong>Hàng xuất theo lô / vị trí</strong>
+          </div>
           <button
             className="btn btn-secondary btn-small"
             disabled={lines.length >= 200}
@@ -395,35 +413,66 @@ function ExternalDispatchDetailDialog({
       {error ? <ErrorBanner message={error} /> : null}
       {message ? <NoticeBanner message={message} onDismiss={() => setMessage(null)} /> : null}
       {dispatch ? (
-        <div className="form-stack">
-          <div className="notice-box">
-            <strong>{statusLabel(dispatch.status)}</strong>
-            {' · '}{dispatch.recipientName}{' · '}{dispatch.recipientAddress}
-            <br />Lý do: {dispatch.reason}
-          </div>
-          <DataTable
-            columns={[
-              { key: 'product', title: 'Sản phẩm', render: line => <span className="table-main-cell"><strong>{line.sku}</strong><small>{line.productName}</small></span> },
-              { key: 'lot', title: 'Lô / vị trí', render: line => `${line.lotCode} · ${line.binCode}` },
-              {
-                key: 'quantity',
-                title: 'Dự kiến / QC đạt / thực xuất',
-                align: 'right',
-                render: line => `${formatQuantity(line.plannedQuantity)} / ${formatQuantity(line.qcPassedQuantity ?? 0)} / ${line.actualShippedQuantity === null ? '—' : formatQuantity(line.actualShippedQuantity)} ${line.unitCode}`,
-              },
-            ]}
-            emptyMessage="Phiếu chưa có dòng hàng."
-            getKey={line => line.externalDispatchDetailId}
-            loading={false}
-            rows={dispatch.lines}
-          />
+        <div className="form-stack external-dispatch-detail">
+          <section className="external-dispatch-detail-header">
+            <div>
+              <span className="external-dispatch-detail-code">{dispatch.dispatchNumber}</span>
+              <h3>{dispatch.recipientName}</h3>
+              <p>{dispatch.recipientAddress}</p>
+            </div>
+            <span className={`external-dispatch-status external-dispatch-status-${statusTone(dispatch.status)}`}>
+              {statusLabel(dispatch.status)}
+            </span>
+          </section>
+          <dl className="external-dispatch-detail-facts">
+            <div><dt>Kho xuất</dt><dd>{dispatch.warehouseCode} — {dispatch.warehouseName}</dd></div>
+            <div><dt>Ngày tạo</dt><dd>{new Date(dispatch.createdAt).toLocaleString('vi-VN')}</dd></div>
+            <div><dt>Lý do xuất</dt><dd>{dispatch.reason}</dd></div>
+            <div><dt>Người nhận</dt><dd>{dispatch.recipientName}</dd></div>
+          </dl>
+          <section className="external-dispatch-detail-lines">
+            <div className="external-dispatch-detail-section-heading">
+              <div>
+                <span>DÒNG HÀNG</span>
+                <strong>Danh mục xuất kho</strong>
+              </div>
+              <span>{dispatch.lines.length} dòng</span>
+            </div>
+            <div className="external-dispatch-detail-table">
+              <DataTable
+                columns={[
+                  { key: 'product', title: 'Sản phẩm', render: line => <span className="table-main-cell"><strong>{line.sku}</strong><small>{line.productName}</small></span> },
+                  { key: 'lot', title: 'Lô / vị trí', render: line => `${line.lotCode} · ${line.binCode}` },
+                  {
+                    key: 'quantity',
+                    title: 'Dự kiến / QC đạt / thực xuất',
+                    align: 'right',
+                    render: line => `${formatQuantity(line.plannedQuantity)} / ${formatQuantity(line.qcPassedQuantity ?? 0)} / ${line.actualShippedQuantity === null ? '—' : formatQuantity(line.actualShippedQuantity)} ${line.unitCode}`,
+                  },
+                ]}
+                emptyMessage="Phiếu chưa có dòng hàng."
+                getKey={line => line.externalDispatchDetailId}
+                loading={false}
+                rows={dispatch.lines}
+              />
+            </div>
+          </section>
           {dispatch.inspectionHistory.length > 0 ? (
-            <section className="panel" style={{ padding: 16 }}>
-              <h3>Lịch sử kiểm tra chất lượng</h3>
+            <section className="external-dispatch-history">
+              <div className="external-dispatch-detail-section-heading">
+                <div>
+                  <span>QC</span>
+                  <strong>Lịch sử kiểm tra chất lượng</strong>
+                </div>
+                <span>{dispatch.inspectionHistory.length} lần</span>
+              </div>
               {dispatch.inspectionHistory.map(inspection => (
-                <div key={inspection.externalDispatchQualityInspectionId} style={{ marginTop: 12 }}>
-                  <strong>{inspection.inspectionNumber} · {inspection.result}</strong>
-                  <small style={{ display: 'block' }}>{new Date(inspection.inspectedAt).toLocaleString('vi-VN')}</small>
+                <div className="external-dispatch-history-record" key={inspection.externalDispatchQualityInspectionId}>
+                  <div>
+                    <strong>{inspection.inspectionNumber}</strong>
+                    <span className={inspection.result === 'Pass' ? 'is-pass' : 'is-fail'}>{inspection.result === 'Pass' ? 'Đạt' : 'Không đạt'}</span>
+                    <small>{new Date(inspection.inspectedAt).toLocaleString('vi-VN')}</small>
+                  </div>
                   <ul>
                     {inspection.checks.map(check => (
                       <li key={check.externalDispatchQualityInspectionDetailId}>
@@ -436,15 +485,23 @@ function ExternalDispatchDetailDialog({
             </section>
           ) : null}
           {dispatch.status === 'Picking' ? (
-            <section className="panel" style={{ padding: 16 }}>
-              <h3>Kiểm tra QC theo dòng</h3>
-              <p className="page-subtitle">Lượng QC đạt độc lập với lượng dự kiến; chỉ lượng đã qua tất cả kiểm tra mới đủ điều kiện xuất kho.</p>
-              <div className="form-stack">
+            <section className="external-dispatch-qc-panel">
+              <div className="external-dispatch-detail-section-heading">
+                <div>
+                  <span>KIỂM TRA CHẤT LƯỢNG</span>
+                  <strong>QC theo dòng</strong>
+                </div>
+              </div>
+              <p>Lượng QC đạt độc lập với lượng dự kiến; chỉ lượng đã qua kiểm tra mới đủ điều kiện xuất kho.</p>
+              <div className="external-dispatch-qc-list">
                 {dispatch.lines.map(line => {
                   const result = qcResults[line.externalDispatchDetailId] ?? 'Pass'
                   return (
-                    <div className="form-grid" key={line.externalDispatchDetailId}>
-                      <span>{line.sku} · {line.lotCode}/{line.binCode} · kế hoạch {formatQuantity(line.plannedQuantity)} {line.unitCode}</span>
+                    <div className="external-dispatch-qc-row" key={line.externalDispatchDetailId}>
+                      <div>
+                        <strong>{line.sku}</strong>
+                        <span>{line.lotCode}/{line.binCode} · Kế hoạch {formatQuantity(line.plannedQuantity)} {line.unitCode}</span>
+                      </div>
                       <label className="form-field">
                         <span>Kết quả QC</span>
                         <select
@@ -491,10 +548,15 @@ function ExternalDispatchDetailDialog({
             </section>
           ) : null}
           {dispatch.status === 'Picking' && latestInspection ? (
-            <section className="panel" style={{ padding: 16 }}>
-              <h3>Số lượng thực xuất</h3>
-              <p className="page-subtitle">Không được xuất vượt lượng QC đạt; phần giữ chỗ chưa xuất sẽ được giải phóng.</p>
-              <div className="form-stack">
+            <section className="external-dispatch-shipment-panel">
+              <div className="external-dispatch-detail-section-heading">
+                <div>
+                  <span>XÁC NHẬN THỰC TẾ</span>
+                  <strong>Số lượng thực xuất</strong>
+                </div>
+              </div>
+              <p>Không được xuất vượt lượng QC đạt; phần giữ chỗ chưa xuất sẽ được giải phóng.</p>
+              <div className="external-dispatch-shipment-list">
                 {dispatch.lines.map(line => (
                   <label className="form-field" key={line.externalDispatchDetailId}>
                     <span>{line.sku} · {line.lotCode}/{line.binCode} · kế hoạch {formatQuantity(line.plannedQuantity)} · QC đạt {formatQuantity(line.qcPassedQuantity ?? 0)} {line.unitCode}</span>
@@ -514,7 +576,7 @@ function ExternalDispatchDetailDialog({
               </div>
             </section>
           ) : null}
-          <div className="row-actions">
+          <div className="external-dispatch-detail-actions">
             {dispatch.status === 'Draft' && isAdmin ? (
               <button className="btn btn-primary" disabled={busy} onClick={() => void perform(
                 () => externalDispatchApi.approve(id), 'Đã duyệt phiếu xuất.',
@@ -554,6 +616,7 @@ function ExternalDispatchDetailDialog({
 
 function ExternalDispatchPage({ user }: { user: AuthenticatedUserResponse }) {
   const [status, setStatus] = useState('')
+  const [search, setSearch] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -562,6 +625,14 @@ function ExternalDispatchPage({ user }: { user: AuthenticatedUserResponse }) {
   const listQuery = useApiQuery<ExternalDispatchListItemResponse[]>(listPath)
   const options = optionsQuery.data ?? EMPTY_OPTIONS
   const rows = listQuery.data ?? EMPTY_DISPATCHES
+  const filteredRows = useMemo(() => {
+    const normalized = search.trim().toLocaleLowerCase('vi')
+    if (!normalized) return rows
+    return rows.filter(row =>
+      row.dispatchNumber.toLocaleLowerCase('vi').includes(normalized)
+      || row.warehouseCode.toLocaleLowerCase('vi').includes(normalized)
+      || row.recipientName.toLocaleLowerCase('vi').includes(normalized))
+  }, [rows, search])
   const isAdmin = user.roles.includes('Admin')
   const canInspect = isAdmin || user.warehouseScopes.some(scope =>
     scope.assignmentRole === 'QualityControl' || scope.assignmentRole === 'Manager')
@@ -573,13 +644,24 @@ function ExternalDispatchPage({ user }: { user: AuthenticatedUserResponse }) {
       key: 'dispatch',
       title: 'Phiếu xuất ngoài',
       render: (row: ExternalDispatchListItemResponse) => (
-        <span className="table-main-cell"><strong>{row.dispatchNumber}</strong><small>{row.warehouseCode} · {row.recipientName}</small></span>
+        <span className="external-dispatch-table-name">
+          <strong>{row.dispatchNumber}</strong>
+          <small>{row.recipientName}</small>
+        </span>
       ),
     },
+    { key: 'warehouse', title: 'Kho xuất', render: (row: ExternalDispatchListItemResponse) => <span className="external-dispatch-warehouse-code">{row.warehouseCode}</span> },
+    { key: 'recipient', title: 'Người nhận', render: (row: ExternalDispatchListItemResponse) => row.recipientName },
     { key: 'created', title: 'Ngày tạo', render: (row: ExternalDispatchListItemResponse) => new Date(row.createdAt).toLocaleDateString('vi-VN') },
     { key: 'lines', title: 'Dòng hàng', align: 'right' as const, render: (row: ExternalDispatchListItemResponse) => row.lineCount },
-    { key: 'status', title: 'Trạng thái', render: (row: ExternalDispatchListItemResponse) => <span className="receiving-status">{statusLabel(row.status)}</span> },
-    { key: 'actions', title: '', align: 'right' as const, render: (row: ExternalDispatchListItemResponse) => <button className="btn btn-link btn-small" onClick={() => setSelectedId(row.externalDispatchId)} type="button">Chi tiết</button> },
+    { key: 'status', title: 'Trạng thái', render: (row: ExternalDispatchListItemResponse) => (
+      <span className={`external-dispatch-status external-dispatch-status-${statusTone(row.status)}`}>
+        {statusLabel(row.status)}
+      </span>
+    ) },
+    { key: 'actions', title: 'Thao tác', align: 'right' as const, render: (row: ExternalDispatchListItemResponse) => (
+      <button className="btn btn-secondary btn-small" onClick={() => setSelectedId(row.externalDispatchId)} type="button">Chi tiết</button>
+    ) },
   ], [])
 
   return (
@@ -602,27 +684,53 @@ function ExternalDispatchPage({ user }: { user: AuthenticatedUserResponse }) {
           <li><b>04</b><strong>Xác nhận xuất</strong></li>
         </ol>
       </section>
-      <ResourceOverview
-        description="Các số liệu phản ánh danh sách phiếu hiện đang tải từ API."
-        icon="external"
-        metrics={[
-          { label: 'Tổng phiếu trong danh sách', value: listQuery.loading ? '…' : listQuery.error ? '—' : `${rows.length}`, tone: 'blue' },
-          { label: 'Đang soạn', value: listQuery.loading ? '…' : listQuery.error ? '—' : `${dispatchesByStatus(['Picking'])}`, tone: 'amber' },
-          { label: 'Đã xuất / giao', value: listQuery.loading ? '…' : listQuery.error ? '—' : `${dispatchesByStatus(['Shipped', 'Delivered'])}`, tone: 'teal' },
-        ]}
-        title="Tình trạng phiếu xuất ngoài"
-      />
+      <section aria-label="Tình trạng phiếu xuất ngoài" className="external-dispatch-summary-strip">
+        <div className="external-dispatch-summary-heading">
+          <span aria-hidden="true">EX</span>
+          <div>
+            <small>TÌNH TRẠNG PHIẾU</small>
+            <strong>Số liệu từ danh sách API hiện tại</strong>
+          </div>
+        </div>
+        <div className="external-dispatch-summary-metrics">
+          <div data-tone="blue">
+            <strong>{listQuery.loading ? '…' : listQuery.error ? '—' : rows.length}</strong>
+            <span>Tổng phiếu</span>
+          </div>
+          <div data-tone="amber">
+            <strong>{listQuery.loading ? '…' : listQuery.error ? '—' : dispatchesByStatus(['Picking'])}</strong>
+            <span>Đang soạn</span>
+          </div>
+          <div data-tone="green">
+            <strong>{listQuery.loading ? '…' : listQuery.error ? '—' : dispatchesByStatus(['Shipped', 'Delivered'])}</strong>
+            <span>Đã xuất / giao</span>
+          </div>
+        </div>
+      </section>
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
       {optionsQuery.error ? <ErrorBanner message={optionsQuery.error} onRetry={optionsQuery.reload} /> : null}
       {listQuery.error ? <ErrorBanner message={listQuery.error} onRetry={listQuery.reload} /> : null}
-      <section className="panel receiving-workspace">
-        <div className="table-toolbar">
-          <div className="table-toolbar-copy">
-            <strong>Danh sách phiếu</strong>
-            <span>Theo dõi duyệt, soạn, QC và giao hàng.</span>
+      <section className="panel external-dispatch-registry">
+        <div className="external-dispatch-registry-heading">
+          <div>
+            <span>DANH SÁCH NGHIỆP VỤ</span>
+            <h2>Phiếu xuất ngoài</h2>
           </div>
-          <div className="table-filters">
-            <select onChange={event => setStatus(event.target.value)} value={status}>
+          <strong>{listQuery.loading ? 'Đang tải' : `${filteredRows.length} phiếu`}</strong>
+        </div>
+        <div className="external-dispatch-registry-toolbar">
+          <label className="search-box">
+            <span aria-hidden="true">⌕</span>
+            <input
+              aria-label="Tìm phiếu xuất ngoài"
+              onChange={event => setSearch(event.target.value)}
+              placeholder="Tìm số phiếu, kho, người nhận..."
+              value={search}
+            />
+          </label>
+          <label className="external-dispatch-status-filter">
+            <span>Trạng thái</span>
+            <select aria-label="Lọc trạng thái phiếu xuất ngoài" onChange={event => setStatus(event.target.value)} value={status}>
               <option value="">Tất cả trạng thái</option>
               {[
                 ['Draft', 'Nháp'],
@@ -633,15 +741,17 @@ function ExternalDispatchPage({ user }: { user: AuthenticatedUserResponse }) {
                 ['Cancelled', 'Đã hủy'],
               ].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
-          </div>
+          </label>
         </div>
-        <DataTable
-          columns={columns}
-          emptyMessage="Chưa có phiếu xuất ngoài phù hợp."
-          getKey={row => row.externalDispatchId}
-          loading={listQuery.loading}
-          rows={rows}
-        />
+        <div className="external-dispatch-table-frame">
+          <DataTable
+            columns={columns}
+            emptyMessage={search || status ? 'Không tìm thấy phiếu xuất ngoài phù hợp.' : 'Chưa có phiếu xuất ngoài phù hợp.'}
+            getKey={row => row.externalDispatchId}
+            loading={listQuery.loading}
+            rows={filteredRows}
+          />
+        </div>
       </section>
       {createOpen ? (
         <CreateExternalDispatchDialog

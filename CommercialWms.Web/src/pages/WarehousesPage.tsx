@@ -6,13 +6,13 @@ import {
   Modal,
   NoticeBanner,
   PageHeading,
-  ResourceOverview,
   StatusBadge,
   ValidationSummary,
 } from '../components/Ui'
 import { ApiError, getErrorMessage } from '../services/apiClient'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { warehouseApi, warehouseRoutes } from '../services/warehouseApi'
+import './WarehousesPage.css'
 import type {
   WarehouseAisleNodeResponse,
   WarehouseBinResponse,
@@ -35,6 +35,12 @@ interface LocationItem {
   name?: string
   capacity?: number | null
   isActive?: boolean
+}
+
+interface WarehouseLocationRow {
+  item: LocationItem
+  depth: number
+  parentLabel: string
 }
 
 interface ParentOption {
@@ -126,6 +132,17 @@ function mapBin(bin: WarehouseBinResponse): LocationItem {
     code: bin.binCode,
     capacity: bin.capacity,
     isActive: bin.isActive,
+  }
+}
+
+function warehouseTypeLabel(type: WarehouseResponse['warehouseType']) {
+  switch (type) {
+    case 'Central':
+      return 'Kho trung tâm'
+    case 'Branch':
+      return 'Kho chi nhánh'
+    case 'Unclassified':
+      return 'Chưa phân loại'
   }
 }
 
@@ -415,114 +432,197 @@ function filterStructure(zones: WarehouseZoneNodeResponse[], rawSearch: string):
   })
 }
 
+function getWarehouseLocationRows(structure: WarehouseStructureResponse): WarehouseLocationRow[] {
+  const rows: WarehouseLocationRow[] = []
+  const warehouseLabel = `${structure.warehouse.warehouseCode} — ${structure.warehouse.warehouseName}`
+
+  structure.zones.forEach((zone) => {
+    rows.push({ item: mapZone(zone, structure.warehouse.warehouseId), depth: 0, parentLabel: warehouseLabel })
+    zone.aisles.forEach((aisle) => {
+      rows.push({ item: mapAisle(aisle, zone.zoneId), depth: 1, parentLabel: zone.zoneCode })
+      aisle.racks.forEach((rack) => {
+        rows.push({ item: mapRack(rack, aisle.aisleId), depth: 2, parentLabel: aisle.aisleCode })
+        rack.shelves.forEach((shelf) => {
+          rows.push({ item: mapShelf(shelf, rack.rackId), depth: 3, parentLabel: rack.rackCode })
+          shelf.bins.forEach((bin) => {
+            rows.push({ item: mapBin(bin), depth: 4, parentLabel: shelf.shelfCode })
+          })
+        })
+      })
+    })
+  })
+
+  return rows
+}
+
 function WarehouseTree({
   structure,
   onAdd,
   onEdit,
   onDelete,
   onView,
+  searchQuery,
+  hasUnfilteredZones,
+  onClearSearch,
 }: {
   structure: WarehouseStructureResponse
   onAdd: (kind: LocationKind, parentId: number) => void
   onEdit: (item: LocationItem) => void
   onDelete: (item: LocationItem) => void
   onView: (item: LocationItem) => void
+  searchQuery: string
+  hasUnfilteredZones: boolean
+  onClearSearch: () => void
 }) {
-  function actions(item: LocationItem, addChild?: { kind: LocationKind; parentId: number }) {
-    return (
-      <div className="warehouse-node-actions">
-        {addChild ? (
-          <button className="btn btn-small btn-secondary" onClick={() => onAdd(addChild.kind, addChild.parentId)} type="button">
-            + {locationDefinitions[addChild.kind].label}
-          </button>
-        ) : null}
-        <button className="btn btn-small btn-secondary" onClick={() => onView(item)} type="button">Xem</button>
-        <button className="btn btn-small btn-secondary" onClick={() => onEdit(item)} type="button">Sửa</button>
-        <button className="btn btn-small btn-danger-ghost" onClick={() => onDelete(item)} type="button">Xóa</button>
-      </div>
-    )
-  }
-
-  function nodeRow(item: LocationItem, level: number, label: string, addChild?: { kind: LocationKind; parentId: number }) {
-    return (
-      <div className="warehouse-tree-row" key={`${item.kind}-${item.id}`} style={{ marginLeft: `${level * 20}px` }}>
-        <span className="warehouse-tree-kind">{label}</span>
-        <strong>{item.code}</strong>
-        {item.name ? <span className="warehouse-tree-name">{item.name}</span> : null}
-        {item.kind === 'bin' ? (
-          <span className="warehouse-tree-meta">
-            {item.capacity === null || item.capacity === undefined ? 'Sức chứa —' : `Sức chứa ${item.capacity}`}
-            {' · '}
-            {item.isActive ? 'Đang hoạt động' : 'Ngừng hoạt động'}
-          </span>
-        ) : null}
-        {actions(item, addChild)}
-      </div>
-    )
-  }
+  const rows = getWarehouseLocationRows(structure)
 
   return (
-    <div className="warehouse-tree">
-      {structure.zones.map((zone) => {
-        const zoneItem = mapZone(zone, structure.warehouse.warehouseId)
-        return (
-          <section className="warehouse-tree-branch" key={zone.zoneId}>
-            {nodeRow(zoneItem, 0, 'Khu vực', { kind: 'aisle', parentId: zone.zoneId })}
-            {zone.aisles.map((aisle) => {
-              const aisleItem = mapAisle(aisle, zone.zoneId)
-              return (
-                <div key={aisle.aisleId}>
-                  {nodeRow(aisleItem, 1, 'Dãy', { kind: 'rack', parentId: aisle.aisleId })}
-                  {aisle.racks.map((rack) => {
-                    const rackItem = mapRack(rack, aisle.aisleId)
-                    return (
-                      <div key={rack.rackId}>
-                        {nodeRow(rackItem, 2, 'Kệ', { kind: 'shelf', parentId: rack.rackId })}
-                        {rack.shelves.map((shelf) => {
-                          const shelfItem = mapShelf(shelf, rack.rackId)
-                          return (
-                            <div key={shelf.shelfId}>
-                              {nodeRow(shelfItem, 3, 'Kệ con', { kind: 'bin', parentId: shelf.shelfId })}
-                              {shelf.bins.map((bin) => {
-                                const binItem = mapBin(bin)
-                                return nodeRow(binItem, 4, 'Vị trí')
-                              })}
-                            </div>
-                          )
-                        })}
+    <div className="warehouse-location-grid">
+      {rows.length > 0 ? (
+        <div className="warehouse-location-table-scroll">
+          <table className="warehouse-location-table">
+            <thead>
+              <tr>
+                <th scope="col">Cấp và mã vị trí</th>
+                <th scope="col">Thuộc cấp</th>
+                <th scope="col">Sức chứa</th>
+                <th scope="col">Trạng thái</th>
+                <th scope="col">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ item, depth, parentLabel }) => {
+                const childKind = item.kind === 'zone'
+                  ? 'aisle'
+                  : item.kind === 'aisle'
+                    ? 'rack'
+                    : item.kind === 'rack'
+                      ? 'shelf'
+                      : item.kind === 'shelf'
+                        ? 'bin'
+                        : null
+                return (
+                  <tr data-kind={item.kind} key={`${item.kind}-${item.id}`}>
+                    <td>
+                      <div className="warehouse-location-identity" style={{ paddingInlineStart: `${depth * 21}px` }}>
+                        <span className="warehouse-location-level">{locationDefinitions[item.kind].label}</span>
+                        <div>
+                          <strong>{item.code}</strong>
+                          {item.name ? <small>{item.name}</small> : null}
+                        </div>
                       </div>
-                    )
-                  })}
-                </div>
-              )
-            })}
-          </section>
-        )
-      })}
-      {structure.zones.length === 0 ? (
-        <div className="warehouse-tree-empty">Kho chưa có khu vực nào. Thêm khu vực để bắt đầu cấu hình.</div>
-      ) : null}
+                    </td>
+                    <td><span className="warehouse-location-parent">{parentLabel}</span></td>
+                    <td>
+                      {item.kind === 'bin'
+                        ? item.capacity === null || item.capacity === undefined ? '—' : item.capacity
+                        : '—'}
+                    </td>
+                    <td>
+                      {item.kind === 'bin' ? (
+                        <span className={`warehouse-location-status ${item.isActive ? 'is-active' : 'is-inactive'}`}>
+                          {item.isActive ? 'Đang hoạt động' : 'Ngừng hoạt động'}
+                        </span>
+                      ) : <span className="warehouse-location-not-applicable">—</span>}
+                    </td>
+                    <td>
+                      <div className="warehouse-location-actions">
+                        {childKind ? (
+                          <button
+                            aria-label={`Thêm ${locationDefinitions[childKind].singular} trong ${item.code}`}
+                            className="btn btn-small btn-secondary"
+                            onClick={() => onAdd(childKind, item.id)}
+                            type="button"
+                          >
+                            + {locationDefinitions[childKind].label}
+                          </button>
+                        ) : null}
+                        <button
+                          aria-label={`Xem ${locationDefinitions[item.kind].singular} ${item.code}`}
+                          className="btn btn-small btn-secondary"
+                          onClick={() => onView(item)}
+                          type="button"
+                        >
+                          Chi tiết
+                        </button>
+                        <button
+                          aria-label={`Sửa ${locationDefinitions[item.kind].singular} ${item.code}`}
+                          className="btn btn-small btn-secondary"
+                          onClick={() => onEdit(item)}
+                          type="button"
+                        >
+                          Sửa
+                        </button>
+                        <button
+                          aria-label={`Xóa ${locationDefinitions[item.kind].singular} ${item.code}`}
+                          className="btn btn-small btn-danger-ghost"
+                          onClick={() => onDelete(item)}
+                          type="button"
+                        >
+                          Xóa
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="warehouse-location-empty">
+          <span aria-hidden="true" className="warehouse-location-empty-mark">{hasUnfilteredZones ? '⌕' : '01'}</span>
+          <div>
+            <strong>{hasUnfilteredZones ? 'Không tìm thấy vị trí phù hợp' : 'Kho chưa có khu vực lưu trữ'}</strong>
+            <p>
+              {hasUnfilteredZones
+                ? `Không có kết quả cho “${searchQuery.trim()}”. Hãy thử mã khác hoặc xóa bộ lọc.`
+                : 'Tạo khu vực đầu tiên để bắt đầu xây dựng cấu trúc kho.'}
+            </p>
+          </div>
+          {hasUnfilteredZones ? (
+            <button className="btn btn-small btn-secondary" onClick={onClearSearch} type="button">
+              Xóa tìm kiếm
+            </button>
+          ) : (
+            <button
+              className="btn btn-small btn-primary"
+              onClick={() => onAdd('zone', structure.warehouse.warehouseId)}
+              type="button"
+            >
+              + Thêm khu vực
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
 
 function WarehouseDetails({ warehouse, children }: { warehouse: WarehouseResponse; children: ReactNode }) {
   return (
-    <div className="warehouse-detail-summary">
-      <div>
-        <span className="code-text">{warehouse.warehouseCode}</span>
-        <h2>{warehouse.warehouseName}</h2>
+    <header className="warehouse-selected-header">
+      <div className="warehouse-selected-identity">
+        <span className="warehouse-selected-code">{warehouse.warehouseCode}</span>
+        <h2 id="warehouse-detail-title">{warehouse.warehouseName}</h2>
         <p>{warehouse.address}</p>
       </div>
-      <StatusBadge active={warehouse.isActive} />
-      {children}
-    </div>
+      <div className="warehouse-selected-meta">
+        <span className={`warehouse-type-badge warehouse-type-${warehouse.warehouseType.toLocaleLowerCase()}`}>
+          {warehouseTypeLabel(warehouse.warehouseType)}
+        </span>
+        <StatusBadge active={warehouse.isActive} />
+      </div>
+      <div className="warehouse-selected-actions">{children}</div>
+    </header>
   )
 }
 
 function WarehousesPage() {
   const warehousesQuery = useApiQuery<WarehouseResponse[]>(warehouseRoutes.warehouses)
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<number | null>(null)
+  const [workspaceView, setWorkspaceView] = useState<'list' | 'detail'>('list')
+  const [detailTab, setDetailTab] = useState<'locations' | 'overview'>('locations')
   const structureQuery = useApiQuery<WarehouseStructureResponse>(
     selectedWarehouseId === null ? null : warehouseRoutes.structure(selectedWarehouseId),
   )
@@ -620,10 +720,18 @@ function WarehousesPage() {
     structureQuery.reload()
   }
 
+  function openWarehouseDetails(warehouseId: number) {
+    setSelectedWarehouseId(warehouseId)
+    setWorkspaceView('detail')
+    setDetailTab('locations')
+  }
+
   function saveWarehouse(warehouse: WarehouseResponse) {
     const isNew = warehouseDialog === null
     setWarehouseDialog(undefined)
     setSelectedWarehouseId(warehouse.warehouseId)
+    setWorkspaceView('detail')
+    setDetailTab('locations')
     setNotice(isNew ? 'Đã thêm kho hàng.' : 'Đã cập nhật kho hàng.')
     setActionError(null)
     warehousesQuery.reload()
@@ -636,7 +744,10 @@ function WarehousesPage() {
     setNotice(null)
     try {
       await warehouseApi.deleteWarehouse(warehouse.warehouseId)
-      if (selectedWarehouseId === warehouse.warehouseId) setSelectedWarehouseId(null)
+      if (selectedWarehouseId === warehouse.warehouseId) {
+        setSelectedWarehouseId(null)
+        setWorkspaceView('list')
+      }
       setNotice('Đã xóa kho hàng.')
       warehousesQuery.reload()
     } catch (error) {
@@ -694,34 +805,71 @@ function WarehousesPage() {
 
   const warehouseColumns = [
     {
-      key: 'warehouse',
-      title: 'Kho hàng',
+      key: 'code',
+      title: 'Mã kho',
       render: (warehouse: WarehouseResponse) => (
-        <div className="table-main-cell">
-          <strong className="table-primary">{warehouse.warehouseName}</strong>
-          <small className="code-text">{warehouse.warehouseCode}</small>
+        <span className="warehouse-table-code">{warehouse.warehouseCode}</span>
+      ),
+    },
+    {
+      key: 'name',
+      title: 'Tên kho',
+      render: (warehouse: WarehouseResponse) => (
+        <div className="warehouse-table-name">
+          <strong>{warehouse.warehouseName}</strong>
+          <small>{warehouse.parentWarehouseId === null ? 'Không có kho cha' : `Kho cha #${warehouse.parentWarehouseId}`}</small>
         </div>
       ),
     },
-    { key: 'address', title: 'Địa chỉ', render: (warehouse: WarehouseResponse) => warehouse.address },
-    { key: 'status', title: 'Trạng thái', render: (warehouse: WarehouseResponse) => <StatusBadge active={warehouse.isActive} /> },
+    {
+      key: 'type',
+      title: 'Loại kho',
+      render: (warehouse: WarehouseResponse) => (
+        <span className={`warehouse-type-badge warehouse-type-${warehouse.warehouseType.toLocaleLowerCase()}`}>
+          {warehouseTypeLabel(warehouse.warehouseType)}
+        </span>
+      ),
+    },
+    {
+      key: 'address',
+      title: 'Địa chỉ',
+      render: (warehouse: WarehouseResponse) => (
+        <span className="warehouse-table-address">{warehouse.address}</span>
+      ),
+    },
+    {
+      key: 'status',
+      title: 'Trạng thái',
+      render: (warehouse: WarehouseResponse) => <StatusBadge active={warehouse.isActive} />,
+    },
     {
       key: 'actions',
       title: 'Thao tác',
       align: 'right' as const,
       render: (warehouse: WarehouseResponse) => (
-        <div className="row-actions">
+        <div className="warehouse-table-actions">
           <button
+            aria-label={`Xem cấu trúc kho ${warehouse.warehouseName}`}
             className="btn btn-small btn-primary"
-            onClick={() => setSelectedWarehouseId(warehouse.warehouseId)}
+            onClick={() => openWarehouseDetails(warehouse.warehouseId)}
             type="button"
           >
             Cấu trúc
           </button>
-          <button className="btn btn-small btn-secondary" onClick={() => setWarehouseDialog(warehouse)} type="button">
+          <button
+            aria-label={`Sửa kho ${warehouse.warehouseName}`}
+            className="btn btn-small btn-secondary"
+            onClick={() => setWarehouseDialog(warehouse)}
+            type="button"
+          >
             Sửa
           </button>
-          <button className="btn btn-small btn-danger-ghost" onClick={() => void deleteWarehouse(warehouse)} type="button">
+          <button
+            aria-label={`Xóa kho ${warehouse.warehouseName}`}
+            className="btn btn-small btn-danger-ghost"
+            onClick={() => void deleteWarehouse(warehouse)}
+            type="button"
+          >
             Xóa
           </button>
         </div>
@@ -737,139 +885,246 @@ function WarehousesPage() {
             <span className="button-plus">+</span> Thêm kho
           </button>
         }
-        description="Quản lý nhiều kho và cấu trúc vị trí lưu trữ theo schema hiện có."
+        description="Quản lý danh mục kho, trạng thái hoạt động và cấu trúc vị trí lưu trữ."
+        eyebrow="Quản lý kho"
         title="Kho hàng và vị trí"
       />
-      <ResourceOverview
-        description="Chọn một kho để quản lý cây vị trí: khu vực, dãy, kệ, tầng và bin."
-        icon="warehouse"
-        metrics={[
-          { label: 'Kho trong phạm vi', value: warehousesQuery.loading ? '…' : warehousesQuery.error ? '—' : `${warehouses.length}`, tone: 'blue' },
-          { label: 'Đang hoạt động', value: warehousesQuery.loading ? '…' : warehousesQuery.error ? '—' : `${activeWarehouseCount}`, tone: 'teal' },
-          { label: 'Kho trung tâm', value: warehousesQuery.loading ? '…' : warehousesQuery.error ? '—' : `${centralWarehouseCount}`, tone: 'violet' },
-          { label: 'Kho chi nhánh', value: warehousesQuery.loading ? '…' : warehousesQuery.error ? '—' : `${branchWarehouseCount}`, tone: 'amber' },
-        ]}
-        title="Mạng lưới kho"
-      />
+      <section aria-label="Tổng quan mạng lưới kho" className="warehouse-summary-strip">
+        <div className="warehouse-summary-heading">
+          <span className="warehouse-summary-mark" aria-hidden="true">WH</span>
+          <div>
+            <span className="warehouse-section-kicker">MẠNG LƯỚI KHO</span>
+            <strong>Số liệu trong phạm vi truy cập</strong>
+          </div>
+        </div>
+        <div className="warehouse-summary-metrics">
+          <div className="warehouse-summary-item" data-tone="blue">
+            <strong>{warehousesQuery.loading ? '…' : warehousesQuery.error ? '—' : warehouses.length}</strong>
+            <span>Tổng kho</span>
+          </div>
+          <div className="warehouse-summary-item" data-tone="green">
+            <strong>{warehousesQuery.loading ? '…' : warehousesQuery.error ? '—' : activeWarehouseCount}</strong>
+            <span>Đang hoạt động</span>
+          </div>
+          <div className="warehouse-summary-item" data-tone="violet">
+            <strong>{warehousesQuery.loading ? '…' : warehousesQuery.error ? '—' : centralWarehouseCount}</strong>
+            <span>Kho trung tâm</span>
+          </div>
+          <div className="warehouse-summary-item" data-tone="amber">
+            <strong>{warehousesQuery.loading ? '…' : warehousesQuery.error ? '—' : branchWarehouseCount}</strong>
+            <span>Kho chi nhánh</span>
+          </div>
+        </div>
+      </section>
+      <nav aria-label="Khu vực quản lý kho" className="warehouse-workspace-tabs">
+        <button
+          aria-pressed={workspaceView === 'list'}
+          className={workspaceView === 'list' ? 'is-active' : ''}
+          onClick={() => setWorkspaceView('list')}
+          type="button"
+        >
+          <span className="warehouse-tab-index">01</span>
+          <span>Danh sách kho</span>
+          <span className="warehouse-tab-count">{warehousesQuery.loading ? '…' : warehouses.length}</span>
+        </button>
+        <button
+          aria-pressed={workspaceView === 'detail'}
+          className={workspaceView === 'detail' ? 'is-active' : ''}
+          disabled={!selectedWarehouse}
+          onClick={() => setWorkspaceView('detail')}
+          type="button"
+        >
+          <span className="warehouse-tab-index">02</span>
+          <span>Chi tiết &amp; vị trí</span>
+          {selectedWarehouse ? <span className="warehouse-tab-context">{selectedWarehouse.warehouseCode}</span> : null}
+        </button>
+      </nav>
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
       {warehousesQuery.error ? <ErrorBanner message={warehousesQuery.error} onRetry={warehousesQuery.reload} /> : null}
-      <section className="panel data-panel warehouse-list-panel">
-        <div className="table-toolbar">
-          <div className="table-toolbar-copy">
-            <strong>Danh sách kho</strong>
-            <span>{warehousesQuery.loading ? 'Đang đồng bộ…' : `${filteredWarehouses.length} kho`}</span>
-          </div>
-          <div className="table-filters">
-            <label className="search-box">
-              <span aria-hidden="true">⌕</span>
-              <input
-                aria-label="Tìm kho"
-                onChange={(event) => {
-                  setSearch(event.target.value)
-                  setWarehousePage(1)
-                }}
-                placeholder="Tìm mã, tên, địa chỉ..."
-                value={search}
-              />
-            </label>
-            <select
-              aria-label="Lọc trạng thái kho"
-              onChange={(event) => {
-                setStatusFilter(event.target.value)
-                setWarehousePage(1)
-              }}
-              value={statusFilter}
-            >
-              <option value="all">Tất cả trạng thái</option>
-              <option value="active">Đang hoạt động</option>
-              <option value="inactive">Ngừng hoạt động</option>
-            </select>
-          </div>
-        </div>
-        <DataTable
-          columns={warehouseColumns}
-          emptyMessage="Chưa có kho nào trong dữ liệu backend."
-          getKey={(warehouse) => warehouse.warehouseId}
-          loading={warehousesQuery.loading}
-          rows={visibleWarehouses}
-        />
-        {!warehousesQuery.loading && filteredWarehouses.length > warehousePageSize ? (
-          <div className="table-pagination">
-            <span>Trang {currentWarehousePage} / {warehousePageCount}</span>
-            <div className="row-actions">
-              <button
-                className="btn btn-small btn-secondary"
-                disabled={currentWarehousePage <= 1}
-                onClick={() => setWarehousePage((current) => current - 1)}
-                type="button"
-              >
-                Trước
-              </button>
-              <button
-                className="btn btn-small btn-secondary"
-                disabled={currentWarehousePage >= warehousePageCount}
-                onClick={() => setWarehousePage((current) => current + 1)}
-                type="button"
-              >
-                Sau
-              </button>
+      {workspaceView === 'list' ? (
+        <section aria-labelledby="warehouse-list-title" className="panel warehouse-registry">
+          <div className="warehouse-registry-heading">
+            <div>
+              <span className="warehouse-section-kicker">DANH MỤC VẬN HÀNH</span>
+              <h2 id="warehouse-list-title">Danh sách kho</h2>
             </div>
+            <span className="warehouse-result-count">
+              {warehousesQuery.loading ? 'Đang tải' : `${filteredWarehouses.length} kho`}
+            </span>
           </div>
-        ) : null}
-      </section>
-
-      {selectedWarehouse ? (
-        <section className="panel warehouse-structure-panel">
+          <div className="warehouse-registry-toolbar">
+            <div className="warehouse-search-filter">
+              <label className="search-box">
+                <span aria-hidden="true">⌕</span>
+                <input
+                  aria-label="Tìm kho"
+                  onChange={(event) => {
+                    setSearch(event.target.value)
+                    setWarehousePage(1)
+                  }}
+                  placeholder="Tìm mã kho, tên hoặc địa chỉ..."
+                  value={search}
+                />
+              </label>
+              <label className="warehouse-status-filter">
+                <span>Trạng thái</span>
+                <select
+                  aria-label="Lọc trạng thái kho"
+                  onChange={(event) => {
+                    setStatusFilter(event.target.value)
+                    setWarehousePage(1)
+                  }}
+                  value={statusFilter}
+                >
+                  <option value="all">Tất cả</option>
+                  <option value="active">Đang hoạt động</option>
+                  <option value="inactive">Ngừng hoạt động</option>
+                </select>
+              </label>
+            </div>
+            <span className="warehouse-table-caption">Dữ liệu kho theo phạm vi được cấp</span>
+          </div>
+          <div className="warehouse-table-frame">
+            <DataTable
+              columns={warehouseColumns}
+              emptyMessage={warehouses.length === 0
+                ? 'Chưa có kho trong phạm vi dữ liệu hiện tại.'
+                : 'Không tìm thấy kho phù hợp với tiêu chí tìm kiếm.'}
+              getKey={(warehouse) => warehouse.warehouseId}
+              loading={warehousesQuery.loading}
+              rows={visibleWarehouses}
+            />
+          </div>
+          {!warehousesQuery.loading && filteredWarehouses.length > warehousePageSize ? (
+            <div className="warehouse-table-pagination">
+              <span>
+                Hiển thị {(currentWarehousePage - 1) * warehousePageSize + 1}–
+                {Math.min(currentWarehousePage * warehousePageSize, filteredWarehouses.length)} trong {filteredWarehouses.length} kho
+              </span>
+              <div>
+                <button
+                  className="btn btn-small btn-secondary"
+                  disabled={currentWarehousePage <= 1}
+                  onClick={() => setWarehousePage((current) => current - 1)}
+                  type="button"
+                >
+                  Trước
+                </button>
+                <span>Trang {currentWarehousePage} / {warehousePageCount}</span>
+                <button
+                  className="btn btn-small btn-secondary"
+                  disabled={currentWarehousePage >= warehousePageCount}
+                  onClick={() => setWarehousePage((current) => current + 1)}
+                  type="button"
+                >
+                  Sau
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : selectedWarehouse ? (
+        <section aria-labelledby="warehouse-detail-title" className="panel warehouse-detail-workspace">
+          <div className="warehouse-detail-breadcrumb">
+            <button className="warehouse-back-button" onClick={() => setWorkspaceView('list')} type="button">
+              <span aria-hidden="true">←</span> Danh sách kho
+            </button>
+            <span aria-hidden="true">/</span>
+            <span>{selectedWarehouse.warehouseCode}</span>
+          </div>
           <WarehouseDetails warehouse={selectedWarehouse}>
-            <button className="btn btn-small btn-secondary" onClick={() => setWarehouseDialog(selectedWarehouse)} type="button">
+            <button
+              className="btn btn-small btn-secondary"
+              onClick={() => setWarehouseDialog(selectedWarehouse)}
+              type="button"
+            >
               Sửa kho
             </button>
-            <button className="btn btn-small btn-primary" onClick={() => setLocationDialog({
-              kind: 'zone',
-              location: null,
-              parentId: selectedWarehouse.warehouseId,
-            })} type="button">
-              + Khu vực
+            <button
+              className="btn btn-small btn-primary"
+              onClick={() => setLocationDialog({
+                kind: 'zone',
+                location: null,
+                parentId: selectedWarehouse.warehouseId,
+              })}
+              type="button"
+            >
+              + Thêm khu vực
             </button>
           </WarehouseDetails>
+          <nav aria-label="Thông tin kho và vị trí" className="warehouse-detail-tabs">
+            <button
+              aria-pressed={detailTab === 'locations'}
+              className={detailTab === 'locations' ? 'is-active' : ''}
+              onClick={() => setDetailTab('locations')}
+              type="button"
+            >
+              Cấu trúc vị trí
+              {structure ? <span>{getWarehouseLocationRows(structure).length} mục</span> : null}
+            </button>
+            <button
+              aria-pressed={detailTab === 'overview'}
+              className={detailTab === 'overview' ? 'is-active' : ''}
+              onClick={() => setDetailTab('overview')}
+              type="button"
+            >
+              Thông tin kho
+            </button>
+          </nav>
           {structureQuery.error ? (
             <ErrorBanner message={structureQuery.error} onRetry={structureQuery.reload} />
           ) : null}
-          <div className="warehouse-tree-toolbar">
-            <div>
-              <strong>Cấu trúc vị trí</strong>
-              <span>Kho → Khu vực → Dãy → Kệ → Kệ con → Vị trí</span>
-            </div>
-            <div className="notice-box warehouse-schema-note">
-              Schema hiện có WarehouseZones → WarehouseAisles → WarehouseRacks → WarehouseShelves → WarehouseBins;
-              không có cấp Floor độc lập nên giao diện không tự tạo thêm cấp này.
-            </div>
-            <label className="search-box">
-              <span aria-hidden="true">⌕</span>
-              <input
-                aria-label="Tìm vị trí trong cấu trúc"
-                onChange={(event) => setLocationSearch(event.target.value)}
-                placeholder="Tìm mã vị trí..."
-                value={locationSearch}
-              />
-            </label>
-          </div>
-          {structureQuery.loading ? (
-            <div className="warehouse-tree-empty"><span className="spinner" aria-hidden="true" /> Đang tải cấu trúc kho...</div>
-          ) : displayedStructure ? (
-            <WarehouseTree
-              onAdd={(kind, parentId) => setLocationDialog({ kind, location: null, parentId })}
-              onDelete={(item) => void deleteLocation(item)}
-              onEdit={(item) => setLocationDialog({ kind: item.kind, location: item, parentId: item.parentId })}
-              onView={setDetailLocation}
-              structure={displayedStructure}
-            />
-          ) : null}
+          {detailTab === 'overview' ? (
+            <dl className="warehouse-facts-grid">
+              <div><dt>Mã kho</dt><dd>{selectedWarehouse.warehouseCode}</dd></div>
+              <div><dt>Tên kho</dt><dd>{selectedWarehouse.warehouseName}</dd></div>
+              <div><dt>Loại kho</dt><dd>{warehouseTypeLabel(selectedWarehouse.warehouseType)}</dd></div>
+              <div><dt>Trạng thái</dt><dd><StatusBadge active={selectedWarehouse.isActive} /></dd></div>
+              <div><dt>Địa chỉ</dt><dd>{selectedWarehouse.address}</dd></div>
+              <div><dt>ID kho cha</dt><dd>{selectedWarehouse.parentWarehouseId ?? '—'}</dd></div>
+            </dl>
+          ) : (
+            <>
+              <div className="warehouse-location-toolbar">
+                <div>
+                  <span className="warehouse-section-kicker">SƠ ĐỒ LƯU TRỮ</span>
+                  <strong>Kho <b>›</b> Khu vực <b>›</b> Dãy <b>›</b> Kệ <b>›</b> Kệ con <b>›</b> Vị trí</strong>
+                </div>
+                <label className="search-box">
+                  <span aria-hidden="true">⌕</span>
+                  <input
+                    aria-label="Tìm vị trí trong cấu trúc"
+                    onChange={(event) => setLocationSearch(event.target.value)}
+                    placeholder="Tìm mã khu vực, dãy, kệ..."
+                    value={locationSearch}
+                  />
+                </label>
+              </div>
+              {structureQuery.loading ? (
+                <div className="warehouse-location-loading">
+                  <span className="spinner" aria-hidden="true" /> Đang tải cấu trúc kho...
+                </div>
+              ) : displayedStructure ? (
+                <WarehouseTree
+                  hasUnfilteredZones={(structure?.zones.length ?? 0) > 0}
+                  onAdd={(kind, parentId) => setLocationDialog({ kind, location: null, parentId })}
+                  onClearSearch={() => setLocationSearch('')}
+                  onDelete={(item) => void deleteLocation(item)}
+                  onEdit={(item) => setLocationDialog({ kind: item.kind, location: item, parentId: item.parentId })}
+                  onView={setDetailLocation}
+                  searchQuery={locationSearch}
+                  structure={displayedStructure}
+                />
+              ) : null}
+            </>
+          )}
         </section>
       ) : (
-        <section className="panel warehouse-tree-empty warehouse-select-prompt">
-          Chọn một kho để xem và quản lý cấu trúc vị trí.
+        <section aria-live="polite" className="warehouse-detail-empty">
+          <span aria-hidden="true">02</span>
+          <strong>Chọn một kho để mở chi tiết</strong>
+          <p>Chọn “Cấu trúc” ở dòng kho cần xem để quản lý thông tin và vị trí lưu trữ.</p>
         </section>
       )}
 

@@ -7,7 +7,6 @@ import {
   Modal,
   NoticeBanner,
   PageHeading,
-  ResourceOverview,
   StatusBadge,
   ValidationSummary,
 } from '../components/Ui'
@@ -20,6 +19,7 @@ import type {
   SupplierResponse,
   SupplierUpdateRequest,
 } from '../types/contracts'
+import './SuppliersPage.css'
 
 type DialogSupplier = SupplierResponse | null | undefined
 const EMPTY_SUPPLIERS: SupplierResponse[] = []
@@ -113,50 +113,61 @@ function SupplierDialog({
       title={supplier ? 'Cập nhật nhà cung cấp' : 'Thêm nhà cung cấp'}
       wide
     >
-      <form className="form-stack" onSubmit={(event) => void submit(event)}>
+      <form className="form-stack supplier-form" onSubmit={(event) => void submit(event)}>
         {formError ? <ErrorBanner message={formError} /> : null}
         <ValidationSummary messages={validationMessages} />
-        <div className="form-grid">
-          <label className="form-field">
-            <span>Mã nhà cung cấp <b>*</b></span>
-            <input autoFocus maxLength={30} onChange={(event) => setSupplierCode(event.target.value)} required value={supplierCode} />
+        <fieldset className="supplier-form-section">
+          <legend>Thông tin định danh</legend>
+          <div className="form-grid">
+            <label className="form-field">
+              <span>Mã nhà cung cấp <b>*</b></span>
+              <input autoFocus maxLength={30} onChange={(event) => setSupplierCode(event.target.value)} required value={supplierCode} />
+            </label>
+            <label className="form-field">
+              <span>Tên nhà cung cấp <b>*</b></span>
+              <input maxLength={180} onChange={(event) => setSupplierName(event.target.value)} required value={supplierName} />
+            </label>
+            <label className="form-field">
+              <span>Quốc gia <b>*</b></span>
+              <select onChange={(event) => setCountryId(event.target.value)} required value={countryId}>
+                <option value="">Chọn quốc gia</option>
+                {countries.map((country) => (
+                  <option key={country.countryId} value={country.countryId}>
+                    {country.countryCode} — {country.countryName}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="form-field">
+              <span>Mã số thuế</span>
+              <input maxLength={40} onChange={(event) => setTaxCode(event.target.value)} value={taxCode} />
+            </label>
+          </div>
+        </fieldset>
+        <fieldset className="supplier-form-section">
+          <legend>Thông tin liên hệ</legend>
+          <div className="form-grid">
+            <label className="form-field">
+              <span>Email {!phone.trim() ? <b>*</b> : null}</span>
+              <input maxLength={150} onChange={(event) => setEmail(event.target.value)} type="email" value={email} />
+            </label>
+            <label className="form-field">
+              <span>Số điện thoại {!email.trim() ? <b>*</b> : null}</span>
+              <input maxLength={30} onChange={(event) => setPhone(event.target.value)} value={phone} />
+            </label>
+            <label className="form-field form-field-wide">
+              <span>Địa chỉ</span>
+              <textarea maxLength={300} onChange={(event) => setAddress(event.target.value)} rows={2} value={address} />
+            </label>
+          </div>
+        </fieldset>
+        <div className="supplier-form-status">
+          <label className="checkbox-field">
+            <input checked={isActive} onChange={(event) => setIsActive(event.target.checked)} type="checkbox" />
+            <span>Đang hoạt động</span>
           </label>
-          <label className="form-field">
-            <span>Tên nhà cung cấp <b>*</b></span>
-            <input maxLength={180} onChange={(event) => setSupplierName(event.target.value)} required value={supplierName} />
-          </label>
-          <label className="form-field">
-            <span>Quốc gia <b>*</b></span>
-            <select onChange={(event) => setCountryId(event.target.value)} required value={countryId}>
-              <option value="">Chọn quốc gia</option>
-              {countries.map((country) => (
-                <option key={country.countryId} value={country.countryId}>
-                  {country.countryCode} — {country.countryName}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="form-field">
-            <span>Mã số thuế</span>
-            <input maxLength={40} onChange={(event) => setTaxCode(event.target.value)} value={taxCode} />
-          </label>
-          <label className="form-field">
-            <span>Email {!phone.trim() ? <b>*</b> : null}</span>
-            <input maxLength={150} onChange={(event) => setEmail(event.target.value)} type="email" value={email} />
-          </label>
-          <label className="form-field">
-            <span>Số điện thoại {!email.trim() ? <b>*</b> : null}</span>
-            <input maxLength={30} onChange={(event) => setPhone(event.target.value)} value={phone} />
-          </label>
-          <label className="form-field form-field-wide">
-            <span>Địa chỉ</span>
-            <textarea maxLength={300} onChange={(event) => setAddress(event.target.value)} rows={2} value={address} />
-          </label>
+          <span>{supplier ? 'Cập nhật trạng thái cung ứng của nhà cung cấp.' : 'Nhà cung cấp mới mặc định theo trạng thái đã chọn.'}</span>
         </div>
-        <label className="checkbox-field">
-          <input checked={isActive} onChange={(event) => setIsActive(event.target.checked)} type="checkbox" />
-          <span>Đang hoạt động</span>
-        </label>
         <div className="modal-actions">
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">
             Hủy
@@ -251,6 +262,11 @@ function SuppliersPage() {
         countries.find((country) => country.countryId === item.countryId)?.countryName ?? `#${item.countryId}`,
     },
     {
+      key: 'tax',
+      title: 'Mã số thuế',
+      render: (item: SupplierResponse) => item.taxCode ?? '—',
+    },
+    {
       key: 'contact',
       title: 'Liên hệ',
       render: (item: SupplierResponse) => (
@@ -303,29 +319,45 @@ function SuppliersPage() {
         description="Quản lý thông tin đối tác và trạng thái hoạt động."
         title="Nhà cung cấp"
       />
-      <ResourceOverview
-        description="Quản lý danh bạ đối tác, đầu mối liên hệ và trạng thái cung ứng."
-        icon="supplier"
-        metrics={[
-          { label: 'Tổng đối tác', value: query.loading ? '…' : query.error ? '—' : `${suppliers.length}`, tone: 'blue' },
-          { label: 'Đang hoạt động', value: query.loading ? '…' : query.error ? '—' : `${activeCount}`, tone: 'teal' },
-          { label: 'Có thông tin liên hệ', value: query.loading ? '…' : query.error ? '—' : `${withContactCount}`, tone: 'violet' },
-        ]}
-        title="Mạng lưới nhà cung cấp"
-      />
+      <section aria-label="Tổng quan nhà cung cấp" className="supplier-summary-strip">
+        <div className="supplier-summary-heading">
+          <span aria-hidden="true" className="supplier-summary-mark">SC</span>
+          <div>
+            <span>Danh mục đối tác</span>
+            <strong>Số liệu trong phạm vi dữ liệu hiện tại</strong>
+          </div>
+        </div>
+        <div className="supplier-summary-metrics">
+          <div data-tone="blue">
+            <strong>{query.loading ? '…' : query.error ? '—' : suppliers.length}</strong>
+            <span>Tổng đối tác</span>
+          </div>
+          <div data-tone="green">
+            <strong>{query.loading ? '…' : query.error ? '—' : activeCount}</strong>
+            <span>Đang hoạt động</span>
+          </div>
+          <div data-tone="violet">
+            <strong>{query.loading ? '…' : query.error ? '—' : withContactCount}</strong>
+            <span>Có liên hệ</span>
+          </div>
+        </div>
+      </section>
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
       {query.error ? <ErrorBanner message={query.error} onRetry={query.reload} /> : null}
       {countriesQuery.error ? (
         <ErrorBanner message={`Không tải được danh sách quốc gia: ${countriesQuery.error}`} onRetry={countriesQuery.reload} />
       ) : null}
-      <section className="panel data-panel">
-        <div className="table-toolbar">
-          <div className="table-toolbar-copy">
-            <strong>Danh sách nhà cung cấp</strong>
-            <span>{query.loading ? 'Đang đồng bộ…' : `${filtered.length} bản ghi`}</span>
+      <section className="panel supplier-registry">
+        <div className="supplier-registry-heading">
+          <div>
+            <span>DANH SÁCH ĐỐI TÁC</span>
+            <h2>Nhà cung cấp</h2>
           </div>
-          <div className="table-filters">
+          <strong>{query.loading ? 'Đang tải' : `${filtered.length} bản ghi`}</strong>
+        </div>
+        <div className="supplier-registry-toolbar">
+          <div className="supplier-search-controls">
             <label className="search-box">
               <span aria-hidden="true">⌕</span>
               <input
@@ -335,20 +367,26 @@ function SuppliersPage() {
                 value={search}
               />
             </label>
-            <select aria-label="Lọc theo trạng thái" onChange={(event) => setStatusFilter(event.target.value)} value={statusFilter}>
-              <option value="all">Tất cả trạng thái</option>
-              <option value="active">Đang hoạt động</option>
-              <option value="inactive">Ngừng hoạt động</option>
-            </select>
+            <label className="supplier-status-filter">
+              <span>Trạng thái</span>
+              <select aria-label="Lọc theo trạng thái" onChange={(event) => setStatusFilter(event.target.value)} value={statusFilter}>
+                <option value="all">Tất cả</option>
+                <option value="active">Đang hoạt động</option>
+                <option value="inactive">Ngừng hoạt động</option>
+              </select>
+            </label>
           </div>
+          <span className="supplier-table-caption">Mã đối tác, liên hệ và trạng thái cung ứng</span>
         </div>
-        <DataTable
-          columns={columns}
-          emptyMessage={search ? 'Không tìm thấy nhà cung cấp phù hợp.' : 'Chưa có nhà cung cấp nào.'}
-          getKey={(item) => item.supplierId}
-          loading={query.loading}
-          rows={filtered}
-        />
+        <div className="supplier-table-frame">
+          <DataTable
+            columns={columns}
+            emptyMessage={search ? 'Không tìm thấy nhà cung cấp phù hợp.' : 'Chưa có nhà cung cấp nào.'}
+            getKey={(item) => item.supplierId}
+            loading={query.loading}
+            rows={filtered}
+          />
+        </div>
       </section>
       {dialogSupplier !== undefined ? (
         <SupplierDialog

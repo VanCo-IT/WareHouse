@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, KeyboardEvent } from 'react'
 import {
   DataTable,
   ErrorBanner,
-  Icon,
   Modal,
   NoticeBanner,
-  PageHeading,
   StatusBadge,
   ValidationSummary,
 } from '../components/Ui'
@@ -16,6 +14,8 @@ import { apiRoutes, catalogApi } from '../services/catalogApi'
 import type {
   BrandResponse,
   CategoryResponse,
+  InventoryStockPageResponse,
+  InventoryTransactionPageResponse,
   ProductCreateRequest,
   ProductDetailResponse,
   ProductInventorySummaryResponse,
@@ -23,7 +23,7 @@ import type {
   ProductUpdateRequest,
   UnitResponse,
 } from '../types/contracts'
-import { inventoryApi } from '../services/inventoryApi'
+import { inventoryApi, inventoryRoutes } from '../services/inventoryApi'
 
 type DialogProduct = ProductResponse | null | undefined
 type ConversionUnitDraft = {
@@ -35,6 +35,22 @@ const EMPTY_PRODUCTS: ProductResponse[] = []
 const EMPTY_CATEGORIES: CategoryResponse[] = []
 const EMPTY_BRANDS: BrandResponse[] = []
 const EMPTY_UNITS: UnitResponse[] = []
+const recentInventoryTransactionsPath = `${inventoryRoutes.transactions}?page=1&pageSize=20`
+const CATEGORY_CHART_COLORS = ['#286da9', '#a65c00', '#197765', '#6f5da5', '#b74f4c', '#38788f', '#76553e', '#567339']
+
+type CategoryChartItem = {
+  categoryId: number
+  categoryName: string
+  count: number
+  color: string
+}
+
+type TreemapRect = CategoryChartItem & {
+  x: number
+  y: number
+  width: number
+  height: number
+}
 
 function formatDetailDate(value: string | null) {
   if (!value) return '—'
@@ -44,6 +60,522 @@ function formatDetailDate(value: string | null) {
 
 function formatQuantity(value: number | null) {
   return value === null ? '—' : value.toLocaleString('vi-VN', { maximumFractionDigits: 6 })
+}
+
+function layoutTreemap(items: CategoryChartItem[], x = 0, y = 0, width = 1000, height = 560): TreemapRect[] {
+  if (items.length === 0) return []
+  if (items.length === 1) return [{ ...items[0], x, y, width, height }]
+
+  const total = items.reduce((sum, item) => sum + item.count, 0)
+  let splitIndex = 1
+  let cumulativeCount = items[0].count
+  let leftCount = cumulativeCount
+  let closestDifference = Math.abs(total - leftCount * 2)
+
+  for (let index = 2; index < items.length; index += 1) {
+    cumulativeCount += items[index - 1].count
+    const candidateCount = cumulativeCount
+    const difference = Math.abs(total - candidateCount * 2)
+    if (difference < closestDifference) {
+      splitIndex = index
+      leftCount = candidateCount
+      closestDifference = difference
+    }
+  }
+
+  const leftItems = items.slice(0, splitIndex)
+  const rightItems = items.slice(splitIndex)
+  const leftWeight = leftItems.reduce((sum, item) => sum + item.count, 0)
+  const ratio = leftWeight / total
+
+  if (width >= height) {
+    const leftWidth = width * ratio
+    return [
+      ...layoutTreemap(leftItems, x, y, leftWidth, height),
+      ...layoutTreemap(rightItems, x + leftWidth, y, width - leftWidth, height),
+    ]
+  }
+
+  const topHeight = height * ratio
+  return [
+    ...layoutTreemap(leftItems, x, y, width, topHeight),
+    ...layoutTreemap(rightItems, x, y + topHeight, width, height - topHeight),
+  ]
+}
+
+function ProductCategoryCharts({
+  categories,
+  loading,
+  error,
+  total,
+}: {
+  categories: CategoryChartItem[]
+  loading: boolean
+  error: string | null
+  total: number
+}) {
+  const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null)
+  const [hoveredCategoryId, setHoveredCategoryId] = useState<number | null>(null)
+  const activeCategoryId = hoveredCategoryId ?? selectedCategoryId
+  const activeCategory = categories.find((category) => category.categoryId === activeCategoryId) ?? null
+  const treemap = useMemo(() => layoutTreemap(categories.filter((category) => category.count > 0)), [categories])
+  const chartTotal = categories.reduce((sum, category) => sum + category.count, 0)
+  const circumference = 2 * Math.PI * 56
+  const donutSegments = useMemo(() => categories.map((category, index) => {
+    const segmentLength = chartTotal > 0 ? category.count / chartTotal * circumference : 0
+    const segmentOffset = categories.slice(0, index)
+      .reduce((sum, previous) => sum + (chartTotal > 0 ? previous.count / chartTotal * circumference : 0), 0)
+    return { category, segmentLength, segmentOffset }
+  }), [categories, chartTotal, circumference])
+
+  function toggleCategory(categoryId: number) {
+    setSelectedCategoryId((current) => current === categoryId ? null : categoryId)
+  }
+
+  function handleCategoryKeyDown(event: KeyboardEvent<SVGCircleElement | SVGRectElement>, categoryId: number) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      toggleCategory(categoryId)
+    }
+  }
+
+  return (
+    <div aria-label="Biểu đồ cơ cấu danh mục" className="products-category-visuals">
+      <section aria-label="Tỷ trọng sản phẩm theo danh mục" className="products-category-visual-card dashboard-panel">
+        <div className="products-category-visual-heading">
+          <div>
+            <span className="dashboard-section-eyebrow">CATEGORY SHARE</span>
+            <h3>Tỷ trọng danh mục</h3>
+            <p>Di chuột hoặc chọn một phần để xem chi tiết.</p>
+          </div>
+        </div>
+        {loading ? (
+          <p className="products-chart-state" role="status">Đang tải cơ cấu danh mục…</p>
+        ) : error ? (
+          <p className="products-chart-state is-error" role="alert">Không thể tải dữ liệu để vẽ biểu đồ danh mục.</p>
+        ) : total === 0 || chartTotal === 0 ? (
+          <p className="products-chart-state" role="status">Chưa có sản phẩm để phân tích danh mục.</p>
+        ) : categories.length === 0 ? (
+          <p className="products-chart-state" role="status">API chưa trả về danh mục sản phẩm.</p>
+        ) : (
+          <>
+            <div className="products-donut-layout">
+              <svg aria-label={`Tỷ trọng ${chartTotal} sản phẩm theo danh mục`} className="products-donut-svg" role="img" viewBox="0 0 180 180">
+                <circle className="products-donut-track" cx="90" cy="90" r="56" />
+                {donutSegments.map(({ category, segmentLength, segmentOffset }) => {
+                  const visibleLength = Math.max(0, segmentLength - 2)
+                  const isActive = activeCategoryId === category.categoryId
+                  const percent = category.count / chartTotal * 100
+                  return (
+                    <circle
+                      aria-label={`${category.categoryName}: ${category.count} sản phẩm, ${percent.toFixed(1)}%`}
+                      aria-pressed={selectedCategoryId === category.categoryId}
+                      className={`products-donut-segment${isActive ? ' is-active' : ''}`}
+                      cx="90"
+                      cy="90"
+                      fill="none"
+                      key={category.categoryId}
+                      onBlur={() => setHoveredCategoryId(null)}
+                      onClick={() => toggleCategory(category.categoryId)}
+                      onFocus={() => setHoveredCategoryId(category.categoryId)}
+                      onKeyDown={(event) => handleCategoryKeyDown(event, category.categoryId)}
+                      onMouseEnter={() => setHoveredCategoryId(category.categoryId)}
+                      onMouseLeave={() => setHoveredCategoryId(null)}
+                      r="56"
+                      role="button"
+                      stroke={category.color}
+                      strokeDasharray={`${visibleLength} ${circumference - visibleLength}`}
+                      strokeDashoffset={-segmentOffset}
+                      strokeWidth={isActive ? 32 : 27}
+                      tabIndex={0}
+                      transform="rotate(-90 90 90)"
+                    >
+                      <title>{`${category.categoryName}: ${category.count} sản phẩm (${percent.toFixed(1)}%)`}</title>
+                    </circle>
+                  )
+                })}
+                <text className="products-donut-center-count" textAnchor="middle" x="90" y="87">
+                  {activeCategory ? activeCategory.count.toLocaleString('vi-VN') : chartTotal.toLocaleString('vi-VN')}
+                </text>
+                <text className="products-donut-center-label" textAnchor="middle" x="90" y="105">
+                  {activeCategory ? `${(activeCategory.count / chartTotal * 100).toFixed(1)}%` : 'SẢN PHẨM'}
+                </text>
+              </svg>
+              <div aria-label="Chú thích danh mục" className="products-donut-legend">
+                {categories.map((category) => (
+                  <button
+                    aria-pressed={selectedCategoryId === category.categoryId}
+                    className={`products-donut-legend-item${activeCategoryId === category.categoryId ? ' is-active' : ''}`}
+                    key={category.categoryId}
+                    onBlur={() => setHoveredCategoryId(null)}
+                    onClick={() => toggleCategory(category.categoryId)}
+                    onFocus={() => setHoveredCategoryId(category.categoryId)}
+                    onMouseEnter={() => setHoveredCategoryId(category.categoryId)}
+                    onMouseLeave={() => setHoveredCategoryId(null)}
+                    type="button"
+                  >
+                    <span aria-hidden="true" className="products-donut-swatch" style={{ backgroundColor: category.color }} />
+                    <span className="products-donut-category-name" title={category.categoryName}>{category.categoryName}</span>
+                    <strong>{category.count.toLocaleString('vi-VN')}</strong>
+                    <small>{(category.count / chartTotal * 100).toFixed(1)}%</small>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p aria-live="polite" className="products-category-active-detail">
+              {activeCategory
+                ? <><span aria-hidden="true" style={{ backgroundColor: activeCategory.color }} />{activeCategory.categoryName}: <strong>{activeCategory.count.toLocaleString('vi-VN')} sản phẩm</strong> · {(activeCategory.count / chartTotal * 100).toFixed(1)}%</>
+                : 'Tổng số sản phẩm được phân bổ theo danh mục từ API.'}
+            </p>
+          </>
+        )}
+      </section>
+
+      <section aria-label="Treemap danh mục sản phẩm" className="products-category-visual-card dashboard-panel">
+        <div className="products-category-visual-heading">
+          <div>
+            <span className="dashboard-section-eyebrow">CATEGORY TREEMAP</span>
+            <h3>Quy mô danh mục</h3>
+            <p>Diện tích mỗi ô tỷ lệ với số sản phẩm thực tế.</p>
+          </div>
+        </div>
+        {loading ? (
+          <p className="products-chart-state" role="status">Đang tải cơ cấu danh mục…</p>
+        ) : error ? (
+          <p className="products-chart-state is-error" role="alert">Không thể tải dữ liệu để vẽ treemap.</p>
+        ) : total === 0 || chartTotal === 0 ? (
+          <p className="products-chart-state" role="status">Chưa có sản phẩm để phân tích danh mục.</p>
+        ) : categories.length === 0 ? (
+          <p className="products-chart-state" role="status">API chưa trả về danh mục sản phẩm.</p>
+        ) : (
+          <>
+            <svg aria-label={`Treemap ${chartTotal} sản phẩm theo danh mục`} className="products-treemap-svg" role="group" viewBox="0 0 1000 560">
+              {treemap.map((tile) => {
+                const inset = 4
+                const width = Math.max(0, tile.width - inset * 2)
+                const height = Math.max(0, tile.height - inset * 2)
+                const percent = tile.count / chartTotal * 100
+                const isActive = activeCategoryId === tile.categoryId
+                const hasRoomForName = width >= 170 && height >= 72
+                return (
+                  <g key={tile.categoryId}>
+                    <rect
+                      aria-label={`${tile.categoryName}: ${tile.count} sản phẩm, ${percent.toFixed(1)}%`}
+                      aria-pressed={selectedCategoryId === tile.categoryId}
+                      className={`products-treemap-tile${isActive ? ' is-active' : ''}`}
+                      fill={tile.color}
+                      height={height}
+                      onBlur={() => setHoveredCategoryId(null)}
+                      onClick={() => toggleCategory(tile.categoryId)}
+                      onFocus={() => setHoveredCategoryId(tile.categoryId)}
+                      onKeyDown={(event) => handleCategoryKeyDown(event, tile.categoryId)}
+                      onMouseEnter={() => setHoveredCategoryId(tile.categoryId)}
+                      onMouseLeave={() => setHoveredCategoryId(null)}
+                      role="button"
+                      tabIndex={0}
+                      width={width}
+                      x={tile.x + inset}
+                      y={tile.y + inset}
+                    >
+                      <title>{`${tile.categoryName}: ${tile.count} sản phẩm (${percent.toFixed(1)}%)`}</title>
+                    </rect>
+                    {width >= 58 && height >= 38 ? (
+                      <text
+                        aria-hidden="true"
+                        className="products-treemap-label"
+                        pointerEvents="none"
+                        x={tile.x + inset + Math.min(16, width * 0.08)}
+                        y={tile.y + inset + height / 2}
+                      >
+                        {hasRoomForName ? (
+                          <tspan className="products-treemap-name" x={tile.x + inset + Math.min(16, width * 0.08)} dy="-4">
+                            {tile.categoryName.length > 23 ? `${tile.categoryName.slice(0, 21)}…` : tile.categoryName}
+                          </tspan>
+                        ) : null}
+                        <tspan className="products-treemap-count" x={tile.x + inset + Math.min(16, width * 0.08)} dy={hasRoomForName ? '25' : '5'}>
+                          {tile.count.toLocaleString('vi-VN')} sản phẩm · {percent.toFixed(1)}%
+                        </tspan>
+                      </text>
+                    ) : null}
+                  </g>
+                )
+              })}
+            </svg>
+            <p aria-live="polite" className="products-category-active-detail">
+              {activeCategory
+                ? <><span aria-hidden="true" style={{ backgroundColor: activeCategory.color }} />{activeCategory.categoryName}: <strong>{activeCategory.count.toLocaleString('vi-VN')} sản phẩm</strong> · {(activeCategory.count / chartTotal * 100).toFixed(1)}%</>
+                : 'Di chuột, chạm hoặc chọn một ô để xem thông tin danh mục.'}
+            </p>
+          </>
+        )}
+      </section>
+      <section aria-label="Biểu đồ cột số lượng sản phẩm theo danh mục" className="products-category-visual-card products-bar-chart-card dashboard-panel">
+        <div className="products-category-visual-heading">
+          <div>
+            <span className="dashboard-section-eyebrow">CATEGORY PRODUCT COUNT</span>
+            <h3>Số lượng sản phẩm theo danh mục</h3>
+            <p>Trục dọc là số SKU và trục ngang là danh mục sản phẩm.</p>
+          </div>
+        </div>
+        {loading ? (
+          <p className="products-chart-state" role="status">Đang tải biểu đồ cột…</p>
+        ) : error ? (
+          <p className="products-chart-state is-error" role="alert">Không thể tải dữ liệu để vẽ biểu đồ cột.</p>
+        ) : total === 0 || chartTotal === 0 ? (
+          <p className="products-chart-state" role="status">Chưa có sản phẩm để phân tích danh mục.</p>
+        ) : categories.length === 0 ? (
+          <p className="products-chart-state" role="status">API chưa trả về danh mục sản phẩm.</p>
+        ) : (
+          <>
+            {(() => {
+              const chartWidth = 1000
+              const chartHeight = 300
+              const plotLeft = 54
+              const plotRight = 970
+              const plotTop = 24
+              const plotBottom = 244
+              const plotWidth = plotRight - plotLeft
+              const plotHeight = plotBottom - plotTop
+              const rawMax = Math.max(...categories.map((category) => category.count), 1)
+              const axisMax = Math.max(1, Math.ceil(rawMax / 5) * 5)
+              const ticks = [0, 1, 2, 3, 4, 5].map((step) => axisMax * step / 5)
+              const slotWidth = plotWidth / categories.length
+              const barWidth = Math.min(104, slotWidth * 0.58)
+              return (
+                <svg
+                  aria-label={`Số lượng sản phẩm theo ${categories.length} danh mục`}
+                  className="products-bar-chart-svg"
+                  role="img"
+                  viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+                >
+                  {ticks.map((tick) => {
+                    const y = plotBottom - tick / axisMax * plotHeight
+                    return (
+                      <g key={tick}>
+                        <line className="products-bar-grid-line" x1={plotLeft} x2={plotRight} y1={y} y2={y} />
+                        <text className="products-bar-axis-label" textAnchor="end" x={plotLeft - 12} y={y + 5}>
+                          {Number.isInteger(tick) ? tick : tick.toFixed(1)}
+                        </text>
+                      </g>
+                    )
+                  })}
+                  <text className="products-bar-axis-title" textAnchor="middle" transform={`translate(14 ${plotTop + plotHeight / 2}) rotate(-90)`}>
+                    Số lượng sản phẩm
+                  </text>
+                  {categories.map((category, index) => {
+                    const barHeight = category.count / axisMax * plotHeight
+                    const x = plotLeft + slotWidth * index + (slotWidth - barWidth) / 2
+                    const y = plotBottom - barHeight
+                    const isActive = activeCategoryId === category.categoryId
+                    const percent = category.count / chartTotal * 100
+                    return (
+                      <g key={category.categoryId}>
+                        <rect
+                          aria-label={`${category.categoryName}: ${category.count} sản phẩm, ${percent.toFixed(1)}%`}
+                          aria-pressed={selectedCategoryId === category.categoryId}
+                          className={`products-bar-column${isActive ? ' is-active' : ''}`}
+                          fill={category.color}
+                          height={barHeight}
+                          onBlur={() => setHoveredCategoryId(null)}
+                          onClick={() => toggleCategory(category.categoryId)}
+                          onFocus={() => setHoveredCategoryId(category.categoryId)}
+                          onKeyDown={(event) => handleCategoryKeyDown(event, category.categoryId)}
+                          onMouseEnter={() => setHoveredCategoryId(category.categoryId)}
+                          onMouseLeave={() => setHoveredCategoryId(null)}
+                          role="button"
+                          rx="5"
+                          tabIndex={0}
+                          width={barWidth}
+                          x={x}
+                          y={y}
+                        >
+                          <title>{`${category.categoryName}: ${category.count} sản phẩm (${percent.toFixed(1)}%)`}</title>
+                        </rect>
+                        <text
+                          aria-hidden="true"
+                          className="products-bar-value"
+                          textAnchor="middle"
+                          x={x + barWidth / 2}
+                          y={Math.max(plotTop + 12, y - 9)}
+                        >
+                          {category.count}
+                        </text>
+                        <text
+                          aria-hidden="true"
+                          className="products-bar-category-label"
+                          textAnchor="middle"
+                          x={x + barWidth / 2}
+                          y={plotBottom + 24}
+                        >
+                          {category.categoryName.length > 18
+                            ? `${category.categoryName.slice(0, 16)}…`
+                            : category.categoryName}
+                        </text>
+                      </g>
+                    )
+                  })}
+                  <text className="products-bar-axis-title" textAnchor="middle" x={(plotLeft + plotRight) / 2} y={chartHeight - 12}>
+                    Danh mục sản phẩm
+                  </text>
+                </svg>
+              )
+            })()}
+            <p aria-live="polite" className="products-category-active-detail">
+              {activeCategory
+                ? <><span aria-hidden="true" style={{ backgroundColor: activeCategory.color }} />{activeCategory.categoryName}: <strong>{activeCategory.count.toLocaleString('vi-VN')} sản phẩm</strong> · {(activeCategory.count / chartTotal * 100).toFixed(1)}%</>
+                : 'Di chuột, chạm hoặc chọn một cột để xem thông tin danh mục.'}
+            </p>
+          </>
+        )}
+      </section>
+    </div>
+  )
+}
+
+type ProductSplitTone = 'blue' | 'teal' | 'amber' | 'neutral'
+
+function ProductSplitChart({
+  title,
+  caption,
+  firstLabel,
+  firstCount,
+  firstTone,
+  secondLabel,
+  secondCount,
+  secondTone,
+  total,
+  loading,
+  error,
+}: {
+  title: string
+  caption: string
+  firstLabel: string
+  firstCount: number
+  firstTone: ProductSplitTone
+  secondLabel: string
+  secondCount: number
+  secondTone: ProductSplitTone
+  total: number
+  loading: boolean
+  error: string | null
+}) {
+  const firstPercent = total === 0 ? 0 : firstCount / total * 100
+  const secondPercent = total === 0 ? 0 : secondCount / total * 100
+
+  return (
+    <section aria-label={title} className="dashboard-panel products-mini-chart">
+      <div className="dashboard-panel-heading">
+        <div>
+          <span className="dashboard-section-eyebrow">PRODUCT MIX</span>
+          <h2>{title}</h2>
+          <p>{caption}</p>
+        </div>
+        {!loading && !error && total > 0
+          ? <span className="products-chart-total">{total.toLocaleString('vi-VN')} SKU</span>
+          : null}
+      </div>
+      {loading ? (
+        <p className="products-chart-state" role="status">Đang tải dữ liệu sản phẩm…</p>
+      ) : error ? (
+        <p className="products-chart-state is-error" role="alert">Không thể tải dữ liệu sản phẩm.</p>
+      ) : total === 0 ? (
+        <p className="products-chart-state" role="status">Chưa có dữ liệu sản phẩm để phân tích.</p>
+      ) : (
+        <div className="products-mini-chart-content">
+          <div
+            aria-label={`${firstLabel}: ${firstCount}; ${secondLabel}: ${secondCount}`}
+            className="products-split-bar"
+            role="img"
+          >
+            <span className={`products-split-segment products-tone-${firstTone}`} style={{ width: `${firstPercent}%` }} />
+            <span className={`products-split-segment products-tone-${secondTone}`} style={{ width: `${secondPercent}%` }} />
+          </div>
+          <div className="products-chart-legend">
+            <div className="products-chart-legend-item">
+              <span className={`products-chart-legend-dot products-tone-${firstTone}`} />
+              <span>{firstLabel}</span>
+              <strong>{firstCount.toLocaleString('vi-VN')}</strong>
+              <small>{Math.round(firstPercent)}%</small>
+            </div>
+            <div className="products-chart-legend-item">
+              <span className={`products-chart-legend-dot products-tone-${secondTone}`} />
+              <span>{secondLabel}</span>
+              <strong>{secondCount.toLocaleString('vi-VN')}</strong>
+              <small>{Math.round(secondPercent)}%</small>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function inventoryTransactionLabel(transactionType: string) {
+  const labels: Record<string, string> = {
+    Receipt: 'Nhập kho',
+    Issue: 'Xuất kho',
+    Adjustment: 'Điều chỉnh',
+    TransferIn: 'Điều chuyển đến',
+    TransferOut: 'Điều chuyển đi',
+  }
+  return labels[transactionType] ?? transactionType
+}
+
+function ProductMovementChart({
+  transactions,
+  totalCount,
+  loading,
+  error,
+}: {
+  transactions: InventoryTransactionPageResponse['items']
+  totalCount: number
+  loading: boolean
+  error: string | null
+}) {
+  const counts = new Map<string, number>()
+  transactions.forEach((transaction) => {
+    counts.set(transaction.transactionType, (counts.get(transaction.transactionType) ?? 0) + 1)
+  })
+  const rows = [...counts.entries()]
+    .map(([type, count]) => ({ type, label: inventoryTransactionLabel(type), count }))
+    .sort((left, right) => right.count - left.count || left.label.localeCompare(right.label, 'vi'))
+  const maxCount = Math.max(...rows.map((row) => row.count), 0)
+
+  return (
+    <section aria-label="Giao dịch tồn kho gần đây" className="products-analysis-side-card">
+      <div className="products-analysis-side-heading">
+        <div>
+          <span className="dashboard-section-eyebrow">INVENTORY ACTIVITY</span>
+          <h3>Giao dịch tồn kho</h3>
+        </div>
+        {!loading && !error
+          ? <span>{totalCount.toLocaleString('vi-VN')}</span>
+          : null}
+      </div>
+      <p className="products-analysis-side-caption">Phân loại trong 20 phát sinh gần nhất.</p>
+      {loading ? (
+        <p className="products-chart-state" role="status">Đang tải lịch sử tồn kho…</p>
+      ) : error ? (
+        <p className="products-chart-state is-error" role="alert">Không thể tải lịch sử tồn kho.</p>
+      ) : totalCount === 0 ? (
+        <p className="products-chart-state" role="status">Chưa có giao dịch tồn kho trong phạm vi tài khoản.</p>
+      ) : rows.length === 0 ? (
+        <p className="products-chart-state" role="status">Không có phát sinh trong trang dữ liệu gần nhất.</p>
+      ) : (
+        <div aria-label="Số giao dịch theo loại" className="products-movement-chart" role="img">
+          {rows.map((row) => (
+            <div className="products-movement-row" key={row.type}>
+              <span>{row.label}</span>
+              <span aria-hidden="true" className="products-movement-track">
+                <span style={{ width: `${row.count / maxCount * 100}%` }} />
+              </span>
+              <strong>{row.count.toLocaleString('vi-VN')}</strong>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  )
 }
 
 function ProductDetailsDialog({
@@ -393,12 +925,13 @@ function ProductDialog({
 
   return (
     <Modal
+      className="product-edit-modal"
       description="Tồn kho được chuẩn hóa theo đơn vị cơ sở; mỗi đơn vị đóng gói quy đổi trực tiếp về đơn vị này."
       onClose={onClose}
       title={product ? 'Cập nhật sản phẩm' : 'Thêm sản phẩm'}
       wide
     >
-      <form className="form-stack" onSubmit={(event) => void submit(event)}>
+      <form className="form-stack product-edit-form" onSubmit={(event) => void submit(event)}>
         {formError ? <ErrorBanner message={formError} /> : null}
         <ValidationSummary messages={validationMessages} />
         <div className="form-grid">
@@ -477,8 +1010,8 @@ function ProductDialog({
             <textarea maxLength={500} onChange={(event) => setDescription(event.target.value)} rows={3} value={description} />
           </label>
         </div>
-        <section className="form-field-wide">
-          <div className="table-toolbar-copy">
+        <section className="form-field-wide product-conversion-section">
+          <div className="table-toolbar-copy product-conversion-heading">
             <strong>Đơn vị đóng gói và quy đổi</strong>
             <span>1 đơn vị đóng gói = tỷ lệ × đơn vị cơ sở</span>
           </div>
@@ -595,6 +1128,8 @@ function ProductsPage() {
   const categoriesQuery = useApiQuery<CategoryResponse[]>(apiRoutes.categories)
   const brandsQuery = useApiQuery<BrandResponse[]>(apiRoutes.brands)
   const unitsQuery = useApiQuery<UnitResponse[]>(apiRoutes.units)
+  const stockQuery = useApiQuery<InventoryStockPageResponse>(inventoryRoutes.stock)
+  const transactionsQuery = useApiQuery<InventoryTransactionPageResponse>(recentInventoryTransactionsPath)
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -608,12 +1143,30 @@ function ProductsPage() {
   const units = unitsQuery.data ?? EMPTY_UNITS
   const activeProductCount = products.filter((product) => product.isActive).length
   const perishableProductCount = products.filter((product) => product.isPerishable).length
-  const productMetrics = [
-    { label: 'Tổng sản phẩm', value: products.length, icon: 'product' as const, tone: 'blue' },
-    { label: 'Đang kinh doanh', value: activeProductCount, icon: 'overview' as const, tone: 'teal' },
-    { label: 'Hàng cần bảo quản', value: perishableProductCount, icon: 'inventory' as const, tone: 'amber' },
-    { label: 'Danh mục liên kết', value: new Set(products.map((product) => product.categoryId)).size, icon: 'category' as const, tone: 'violet' },
-  ]
+  const catalogsLoading = query.loading || categoriesQuery.loading || brandsQuery.loading || unitsQuery.loading
+  const catalogsHaveError = Boolean(query.error || categoriesQuery.error || brandsQuery.error || unitsQuery.error)
+  const categoryDistribution = useMemo(() => {
+    const categoriesById = new Map<number, { categoryName: string; count: number }>()
+    categories.forEach((category) => {
+      categoriesById.set(category.categoryId, { categoryName: category.categoryName, count: 0 })
+    })
+    products.forEach((product) => {
+      const category = categoriesById.get(product.categoryId)
+      if (category) {
+        category.count += 1
+      } else {
+        categoriesById.set(product.categoryId, { categoryName: `Danh mục #${product.categoryId}`, count: 1 })
+      }
+    })
+    return [...categoriesById.entries()]
+      .map(([categoryId, value]) => ({ categoryId, ...value }))
+      .sort((left, right) => right.count - left.count || left.categoryName.localeCompare(right.categoryName, 'vi'))
+      .map((category, index) => ({
+        ...category,
+        color: CATEGORY_CHART_COLORS[index % CATEGORY_CHART_COLORS.length],
+      }))
+  }, [categories, products])
+  const maxCategoryCount = Math.max(...categoryDistribution.map((category) => category.count), 0)
 
   const filtered = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase('vi')
@@ -718,68 +1271,185 @@ function ProductsPage() {
   ]
 
   return (
-    <div className="wms-page products-page">
-      <PageHeading
-        action={
+    <div className="dashboard-page products-page">
+      <header className="dashboard-hero">
+        <div className="dashboard-hero-copy">
+          <span className="dashboard-hero-eyebrow">COMMERCIAL WMS · PRODUCT CATALOG</span>
+          <h1>Sản phẩm</h1>
+          <p>Quản lý SKU, thuộc tính, đơn vị quy đổi và trạng thái danh mục.</p>
+        </div>
+        <div className="products-hero-actions">
+          <div className={`dashboard-sync-state${catalogsHaveError ? ' has-error' : ''}`} role="status">
+            <span className="dashboard-sync-dot" />
+            <span>
+              <strong>{catalogsLoading ? 'Đang đồng bộ' : catalogsHaveError ? 'Cần kiểm tra kết nối' : 'Dữ liệu đã đồng bộ'}</strong>
+              <small>{catalogsHaveError ? 'Một số danh mục chưa tải được' : 'Dữ liệu lấy trực tiếp từ API'}</small>
+            </span>
+          </div>
           <button className="btn btn-primary" onClick={() => setDialogProduct(null)} type="button">
             <span className="button-plus">+</span> Thêm sản phẩm
           </button>
-        }
-        description="Tra cứu và quản lý thông tin sản phẩm trong danh mục WMS."
-        title="Sản phẩm"
-      />
-      <section aria-label="Thống kê danh mục sản phẩm" className="products-overview">
-        <div className="products-overview-copy">
-          <span className="products-overview-icon"><Icon name="product" size={22} /></span>
-          <span>
-            <strong>Danh mục hàng hóa</strong>
-            <small>Đơn vị cơ sở và quy cách đóng gói được quản lý theo từng SKU.</small>
-          </span>
         </div>
-        <div className="products-metrics">
-          {productMetrics.map((metric) => (
-            <div className={`products-metric products-metric-${metric.tone}`} key={metric.label}>
-              <span className="products-metric-icon"><Icon name={metric.icon} size={16} /></span>
-              <span><strong>{query.loading ? '…' : query.error ? '—' : metric.value.toLocaleString('vi-VN')}</strong><small>{metric.label}</small></span>
-            </div>
-          ))}
-        </div>
-      </section>
+      </header>
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
       {query.error ? <ErrorBanner message={query.error} onRetry={query.reload} /> : null}
       {categoriesQuery.error ? <ErrorBanner message={`Không tải được danh mục: ${categoriesQuery.error}`} onRetry={categoriesQuery.reload} /> : null}
       {brandsQuery.error ? <ErrorBanner message={`Không tải được thương hiệu: ${brandsQuery.error}`} onRetry={brandsQuery.reload} /> : null}
       {unitsQuery.error ? <ErrorBanner message={`Không tải được đơn vị tính: ${unitsQuery.error}`} onRetry={unitsQuery.reload} /> : null}
-      <section className="panel data-panel">
-        <div className="table-toolbar">
-          <div className="table-toolbar-copy">
-            <strong>Danh sách sản phẩm</strong>
-            <span>{query.loading ? 'Đang đồng bộ…' : `${filtered.length} bản ghi`}</span>
+      <div aria-label="Phân tích nhanh sản phẩm" className="products-overview-charts">
+        <ProductSplitChart
+          caption="Tình trạng kinh doanh trong danh mục."
+          error={query.error}
+          firstCount={activeProductCount}
+          firstLabel="Đang hoạt động"
+          firstTone="blue"
+          loading={query.loading}
+          secondCount={products.length - activeProductCount}
+          secondLabel="Ngừng hoạt động"
+          secondTone="neutral"
+          title="Trạng thái sản phẩm"
+          total={products.length}
+        />
+        <ProductSplitChart
+          caption="Phân loại theo yêu cầu bảo quản."
+          error={query.error}
+          firstCount={perishableProductCount}
+          firstLabel="Dễ hỏng"
+          firstTone="amber"
+          loading={query.loading}
+          secondCount={products.length - perishableProductCount}
+          secondLabel="Thông thường"
+          secondTone="teal"
+          title="Điều kiện bảo quản"
+          total={products.length}
+        />
+      </div>
+      <section aria-label="Phân tích danh mục sản phẩm" className="dashboard-panel products-analysis-panel">
+        <div className="dashboard-panel-heading products-analysis-heading">
+          <div>
+            <span className="dashboard-section-eyebrow">CATALOG ANALYSIS</span>
+            <h2>Cơ cấu sản phẩm theo danh mục</h2>
+            <p>Phân bổ theo danh mục từ danh sách sản phẩm và dữ liệu danh mục API.</p>
           </div>
-          <div className="table-filters">
-            <label className="search-box">
-              <span aria-hidden="true">⌕</span>
-              <input
-                aria-label="Tìm sản phẩm"
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Tìm SKU, tên, mã vạch..."
-                value={search}
-              />
+          <span className="products-result-count">
+            <strong>{query.loading ? '…' : products.length.toLocaleString('vi-VN')}</strong>
+            <span> sản phẩm</span>
+          </span>
+        </div>
+        <ProductCategoryCharts
+          categories={categoryDistribution}
+          error={query.error || categoriesQuery.error}
+          loading={query.loading || categoriesQuery.loading}
+          total={products.length}
+        />
+        <div className="products-analysis-layout">
+          <div className="products-category-analysis">
+            {query.loading || categoriesQuery.loading ? (
+              <p className="products-chart-state" role="status">Đang tải cơ cấu danh mục…</p>
+            ) : query.error || categoriesQuery.error ? (
+              <p className="products-chart-state is-error" role="alert">Không thể tải dữ liệu để phân tích danh mục.</p>
+            ) : products.length === 0 ? (
+              <p className="products-chart-state" role="status">Chưa có sản phẩm để phân tích.</p>
+            ) : categoryDistribution.length === 0 ? (
+              <p className="products-chart-state" role="status">API chưa trả về danh mục sản phẩm.</p>
+            ) : (
+              <div aria-label="Số sản phẩm theo danh mục" className="products-category-chart">
+                {categoryDistribution.map((category) => {
+                  const percentage = Math.round(category.count / products.length * 100)
+                  const barWidth = maxCategoryCount === 0 ? 0 : category.count / maxCategoryCount * 100
+                  return (
+                    <div className="products-category-row" key={category.categoryId}>
+                      <div className="products-category-meta">
+                        <strong>{category.categoryName}</strong>
+                        <span>{category.count.toLocaleString('vi-VN')} · {percentage}%</span>
+                      </div>
+                      <div aria-hidden="true" className="products-category-track">
+                        <span style={{ width: `${barWidth}%`, background: category.color }} />
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+          <aside aria-label="Tình trạng tồn kho và lịch sử" className="products-analysis-sidebar">
+            <section className="products-analysis-side-card">
+              <div className="products-analysis-side-heading">
+                <div>
+                  <span className="dashboard-section-eyebrow">LIVE INVENTORY</span>
+                  <h3>Tình trạng tồn kho</h3>
+                </div>
+                {!stockQuery.loading && !stockQuery.error && stockQuery.data
+                  ? <span>{stockQuery.data.totalCount.toLocaleString('vi-VN')} dòng</span>
+                  : null}
+              </div>
+              <p className="products-analysis-side-caption">Số liệu trong phạm vi kho được cấp quyền.</p>
+              {stockQuery.loading ? (
+                <p className="products-chart-state" role="status">Đang tải số dư tồn kho…</p>
+              ) : stockQuery.error ? (
+                <p className="products-chart-state is-error" role="alert">Không thể tải số liệu tồn kho: {stockQuery.error}</p>
+              ) : !stockQuery.data || stockQuery.data.totalCount === 0 ? (
+                <p className="products-chart-state" role="status">API hiện không có số dư tồn kho trong phạm vi tài khoản.</p>
+              ) : (
+                <div className="products-stock-summary">
+                  <div><span>Tổng tồn</span><strong>{formatQuantity(stockQuery.data.totalOnHand)}</strong></div>
+                  <div><span>Đang giữ</span><strong>{formatQuantity(stockQuery.data.totalReserved)}</strong></div>
+                  <div><span>Khả dụng</span><strong>{formatQuantity(stockQuery.data.totalAvailable)}</strong></div>
+                </div>
+              )}
+            </section>
+            <ProductMovementChart
+              error={transactionsQuery.error}
+              loading={transactionsQuery.loading}
+              totalCount={transactionsQuery.data?.totalCount ?? 0}
+              transactions={transactionsQuery.data?.items ?? []}
+            />
+          </aside>
+        </div>
+      </section>
+      <section aria-label="Danh sách sản phẩm" className="dashboard-panel products-list-panel">
+        <div className="dashboard-panel-heading products-panel-heading">
+          <div>
+            <span className="dashboard-section-eyebrow">PRODUCT MASTER DATA</span>
+            <h2>Danh sách sản phẩm</h2>
+            <p>Mã hàng, danh mục, đơn vị cơ sở và trạng thái kinh doanh.</p>
+          </div>
+          <span aria-live="polite" className="products-result-count">
+            <strong>{query.loading ? '…' : filtered.length.toLocaleString('vi-VN')}</strong>
+            <span> / {products.length.toLocaleString('vi-VN')} sản phẩm</span>
+          </span>
+        </div>
+        <div className="products-table-toolbar">
+          <label className="search-box products-search">
+            <span aria-hidden="true">⌕</span>
+            <input
+              aria-label="Tìm sản phẩm"
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Tìm SKU, tên, mã vạch..."
+              value={search}
+            />
+          </label>
+          <div className="products-filter-group">
+            <label className="products-filter-field">
+              <span>Danh mục</span>
+              <select aria-label="Lọc danh mục" onChange={(event) => setCategoryFilter(event.target.value)} value={categoryFilter}>
+                <option value="all">Tất cả danh mục</option>
+                {categories.map((category) => (
+                  <option key={category.categoryId} value={category.categoryId}>
+                    {category.categoryName}
+                  </option>
+                ))}
+              </select>
             </label>
-            <select aria-label="Lọc danh mục" onChange={(event) => setCategoryFilter(event.target.value)} value={categoryFilter}>
-              <option value="all">Tất cả danh mục</option>
-              {categories.map((category) => (
-                <option key={category.categoryId} value={category.categoryId}>
-                  {category.categoryName}
-                </option>
-              ))}
-            </select>
-            <select aria-label="Lọc theo trạng thái" onChange={(event) => setStatusFilter(event.target.value)} value={statusFilter}>
-              <option value="all">Tất cả trạng thái</option>
-              <option value="active">Đang hoạt động</option>
-              <option value="inactive">Ngừng hoạt động</option>
-            </select>
+            <label className="products-filter-field">
+              <span>Trạng thái</span>
+              <select aria-label="Lọc theo trạng thái" onChange={(event) => setStatusFilter(event.target.value)} value={statusFilter}>
+                <option value="all">Tất cả trạng thái</option>
+                <option value="active">Đang hoạt động</option>
+                <option value="inactive">Ngừng hoạt động</option>
+              </select>
+            </label>
           </div>
         </div>
         <DataTable
