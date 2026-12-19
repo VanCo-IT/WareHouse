@@ -214,6 +214,365 @@ public sealed class ReportsServiceTests
         Assert.Equal("EA", stock.BaseUnitCode);
     }
 
+    [Fact]
+    public async Task ShipmentReport_TranslatesSummaryAndPaginationAndExcludesUnshippedStatuses()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        connection.CreateFunction("sysutcdatetime", () => DateTime.UtcNow);
+        await using var context = await CreateReportContextAsync(connection);
+
+        var report = await new ReportsService(context).GetShipmentsAsync(
+            new ShipmentReportQuery
+            {
+                FromDate = new DateOnly(2026, 1, 2),
+                ToDate = new DateOnly(2026, 1, 2),
+                WarehouseId = 1,
+                ProductId = 1,
+                Page = 1,
+                PageSize = 25
+            },
+            CancellationToken.None,
+            [1]);
+
+        var shipment = Assert.Single(report.Items);
+        Assert.Equal("DL-SHIPPED", shipment.DeliveryNumber);
+        Assert.Equal(4m, shipment.ShippedQuantity);
+        Assert.Equal(1, report.TotalCount);
+        var quantity = Assert.Single(report.QuantitiesByUnit);
+        Assert.Equal("EA", quantity.UnitCode);
+        Assert.Equal(4m, quantity.ShippedQuantity);
+    }
+
+    [Fact]
+    public async Task StockAlerts_TranslatesCombinedBranchesAndAppliesWarehouseAndProductFilters()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        connection.CreateFunction("sysutcdatetime", () => DateTime.UtcNow);
+        await using var context = await CreateReportContextAsync(connection);
+
+        var report = await new ReportsService(context).GetStockAlertsAsync(
+            new StockAlertQuery
+            {
+                WarehouseId = 1,
+                ProductId = 1,
+                QuantityBasis = "Available",
+                Page = 1,
+                PageSize = 25
+            },
+            CancellationToken.None,
+            [1]);
+
+        Assert.Equal(2, report.TotalCount);
+        Assert.Collection(
+            report.Items.OrderBy(item => item.AlertType),
+            item =>
+            {
+                Assert.Equal("BelowMinimum", item.AlertType);
+                Assert.Equal("Available", item.QuantityBasis);
+                Assert.Equal(3m, item.Quantity);
+                Assert.Equal(5m, item.Threshold);
+            },
+            item =>
+            {
+                Assert.Equal("BelowSafety", item.AlertType);
+                Assert.Equal(6m, item.Threshold);
+            });
+    }
+
+    [Fact]
+    public async Task StockCountReport_TranslatesFiltersAndPaginationAndExcludesDraftCounts()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        connection.CreateFunction("sysutcdatetime", () => DateTime.UtcNow);
+        await using var context = await CreateReportContextAsync(connection);
+
+        var report = await new ReportsService(context).GetStockCountsAsync(
+            new StockCountReportQuery
+            {
+                FromDate = new DateOnly(2026, 1, 2),
+                ToDate = new DateOnly(2026, 1, 2),
+                WarehouseId = 1,
+                ProductId = 1,
+                Page = 1,
+                PageSize = 25
+            },
+            CancellationToken.None,
+            [1]);
+
+        var count = Assert.Single(report.Items);
+        Assert.Equal("SC-COMPLETED", count.StockCountNumber);
+        Assert.Equal(5m, count.SystemQuantity);
+        Assert.Equal(8m, count.ActualQuantity);
+        Assert.Equal(3m, count.DifferenceQuantity);
+        Assert.Equal(1, report.TotalCount);
+    }
+
+    [Fact]
+    public async Task ExpirySlowMovingAndInventoryReports_ExecuteWithWarehouseAndProductFilters()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        connection.CreateFunction("sysutcdatetime", () => DateTime.UtcNow);
+        await using var context = await CreateReportContextAsync(connection);
+        var cancellationToken = CancellationToken.None;
+        var reportsService = new ReportsService(context);
+        var inventoryService = new InventoryService(context);
+
+        var expiry = await reportsService.GetExpiryAlertsAsync(
+            new ExpiryAlertQuery
+            {
+                AsOfDate = new DateOnly(2026, 1, 2),
+                ExpiryWithinDays = 10,
+                WarehouseId = 1,
+                ProductId = 1
+            },
+            cancellationToken,
+            [1]);
+        var expiryItem = Assert.Single(expiry.Items);
+        Assert.Equal("ExpiringSoon", expiryItem.AlertType);
+
+        var slowMoving = await reportsService.GetSlowMovingAsync(
+            new SlowMovingQuery
+            {
+                AsOfDate = new DateOnly(2026, 1, 2),
+                InactiveDays = 10,
+                WarehouseId = 1,
+                ProductId = 1
+            },
+            cancellationToken,
+            [1]);
+        var slowMovingItem = Assert.Single(slowMoving.Items);
+        Assert.Equal("LOT-REPORT", slowMovingItem.LotCode);
+
+        var stock = await inventoryService.GetStockAsync(
+            null,
+            1,
+            1,
+            null,
+            false,
+            1,
+            25,
+            cancellationToken,
+            [1]);
+        var stockItem = Assert.Single(stock.Items);
+        Assert.Equal(4m, stockItem.QuantityOnHand);
+
+        var transactions = await inventoryService.GetTransactionsAsync(
+            1,
+            1,
+            null,
+            new DateOnly(2025, 12, 1),
+            new DateOnly(2025, 12, 1),
+            1,
+            25,
+            cancellationToken,
+            [1]);
+        var transaction = Assert.Single(transactions.Items);
+        Assert.Equal("Receipt", transaction.TransactionType);
+    }
+
+    private static async Task<CommercialWmsDbContext> CreateReportContextAsync(SqliteConnection connection)
+    {
+        var context = await CreateReceiptContextAsync(connection);
+        context.Manufacturers.Add(new Manufacturer
+        {
+            ManufacturerId = 1,
+            ManufacturerCode = "MFR-REPORT",
+            ManufacturerName = "Report Manufacturer",
+            CountryId = 1
+        });
+        context.Customers.Add(new Customer
+        {
+            CustomerId = 1,
+            CustomerCode = "CUS-REPORT",
+            CustomerName = "Report Customer",
+            CustomerTypeId = 1
+        });
+        context.SalesOrders.Add(new SalesOrder
+        {
+            SalesOrderId = 1,
+            SalesOrderNumber = "SO-REPORT",
+            CustomerId = 1,
+            OrderDate = new DateTime(2026, 1, 1),
+            CurrencyId = 1,
+            ExchangeRate = 1,
+            Status = "Approved"
+        });
+        context.SalesOrderDetails.Add(new SalesOrderDetail
+        {
+            SalesOrderDetailId = 1,
+            SalesOrderId = 1,
+            ProductId = 1,
+            Quantity = 10,
+            UnitId = 1,
+            UnitPrice = 1
+        });
+        context.Deliveries.AddRange(
+            new Delivery
+            {
+                DeliveryId = 1,
+                DeliveryNumber = "DL-SHIPPED",
+                SalesOrderId = 1,
+                WarehouseId = 1,
+                ShippedAt = new DateTime(2026, 1, 2),
+                Status = "Shipped"
+            },
+            new Delivery
+            {
+                DeliveryId = 2,
+                DeliveryNumber = "DL-DRAFT",
+                SalesOrderId = 1,
+                WarehouseId = 1,
+                ShippedAt = new DateTime(2026, 1, 2),
+                Status = "Draft"
+            },
+            new Delivery
+            {
+                DeliveryId = 3,
+                DeliveryNumber = "DL-CANCELLED",
+                SalesOrderId = 1,
+                WarehouseId = 1,
+                ShippedAt = new DateTime(2026, 1, 2),
+                Status = "Cancelled"
+            });
+        context.DeliveryDetails.AddRange(
+            new DeliveryDetail
+            {
+                DeliveryDetailId = 1,
+                DeliveryId = 1,
+                SalesOrderDetailId = 1,
+                LotId = 1,
+                Quantity = 4
+            },
+            new DeliveryDetail
+            {
+                DeliveryDetailId = 2,
+                DeliveryId = 2,
+                SalesOrderDetailId = 1,
+                LotId = 1,
+                Quantity = 7
+            },
+            new DeliveryDetail
+            {
+                DeliveryDetailId = 3,
+                DeliveryId = 3,
+                SalesOrderDetailId = 1,
+                LotId = 1,
+                Quantity = 9
+            });
+        context.WarehouseZones.Add(new WarehouseZone
+        {
+            ZoneId = 1,
+            WarehouseId = 1,
+            ZoneCode = "Z-REPORT",
+            ZoneName = "Report Zone"
+        });
+        context.WarehouseAisles.Add(new WarehouseAisle
+        {
+            AisleId = 1,
+            ZoneId = 1,
+            AisleCode = "A-REPORT"
+        });
+        context.WarehouseRacks.Add(new WarehouseRack
+        {
+            RackId = 1,
+            AisleId = 1,
+            RackCode = "R-REPORT"
+        });
+        context.WarehouseShelves.Add(new WarehouseShelf
+        {
+            ShelfId = 1,
+            RackId = 1,
+            ShelfCode = "S-REPORT"
+        });
+        context.WarehouseBins.Add(new WarehouseBin
+        {
+            BinId = 1,
+            ShelfId = 1,
+            BinCode = "B-REPORT",
+            IsActive = true
+        });
+        context.InventoryLots.Add(new InventoryLot
+        {
+            LotId = 1,
+            LotCode = "LOT-REPORT",
+            ProductId = 1,
+            ManufacturerId = 1,
+            CountryId = 1,
+            ExpiryDate = new DateOnly(2026, 1, 5),
+            CreatedAt = new DateTime(2026, 1, 1)
+        });
+        context.InventoryBalances.Add(new InventoryBalance
+        {
+            BalanceId = 1,
+            LotId = 1,
+            BinId = 1,
+            QuantityOnHand = 4,
+            QuantityReserved = 1,
+            UpdatedAt = new DateTime(2026, 1, 2)
+        });
+        context.InventoryTransactions.Add(new InventoryTransaction
+        {
+            TransactionId = 1,
+            LotId = 1,
+            WarehouseId = 1,
+            BinId = 1,
+            TransactionType = "Receipt",
+            QuantityChange = 4,
+            OccurredAt = new DateTime(2025, 12, 1)
+        });
+        context.ProductWarehousePolicies.Add(new ProductWarehousePolicy
+        {
+            PolicyId = 1,
+            ProductId = 1,
+            WarehouseId = 1,
+            MinQuantity = 5,
+            MaxQuantity = 7,
+            SafetyQuantity = 6
+        });
+        context.StockCounts.AddRange(
+            new StockCount
+            {
+                StockCountId = 1,
+                StockCountNumber = "SC-COMPLETED",
+                WarehouseId = 1,
+                CountDate = new DateTime(2026, 1, 2),
+                Status = "Completed"
+            },
+            new StockCount
+            {
+                StockCountId = 2,
+                StockCountNumber = "SC-DRAFT",
+                WarehouseId = 1,
+                CountDate = new DateTime(2026, 1, 2),
+                Status = "Draft"
+            });
+        context.StockCountDetails.AddRange(
+            new StockCountDetail
+            {
+                StockCountDetailId = 1,
+                StockCountId = 1,
+                LotId = 1,
+                BinId = 1,
+                SystemQuantity = 5,
+                ActualQuantity = 8
+            },
+            new StockCountDetail
+            {
+                StockCountDetailId = 2,
+                StockCountId = 2,
+                LotId = 1,
+                BinId = 1,
+                SystemQuantity = 5,
+                ActualQuantity = 10
+            });
+        await context.SaveChangesAsync();
+        return context;
+    }
+
     private static async Task<CommercialWmsDbContext> CreateReceiptContextAsync(SqliteConnection connection)
     {
         var options = new DbContextOptionsBuilder<CommercialWmsDbContext>()

@@ -145,6 +145,16 @@ public sealed record QualityInspectionResponse(
     string? Note,
     IReadOnlyList<QualityInspectionCheckResponse> Checks);
 
+public sealed record GoodsReceiptStatusHistoryResponse(
+    long AuditLogId,
+    string ActionName,
+    string? ActorName,
+    int? EmployeeId,
+    DateTimeOffset OccurredAt,
+    string? PreviousStatus,
+    string? Status,
+    string? Reason);
+
 /// <summary>A goods receipt with its order, lines, and optional quality inspection.</summary>
 public sealed record GoodsReceiptResponse(
     long GoodsReceiptId,
@@ -163,7 +173,8 @@ public sealed record GoodsReceiptResponse(
     string? Note,
     IReadOnlyList<GoodsReceiptDetailResponse> Lines,
     QualityInspectionResponse? QualityInspection,
-    IReadOnlyList<QualityInspectionResponse> InspectionHistory);
+    IReadOnlyList<QualityInspectionResponse> InspectionHistory,
+    IReadOnlyList<GoodsReceiptStatusHistoryResponse> StatusHistory);
 
 /// <summary>Payload for opening a draft receipt against an approved purchase order.</summary>
 public sealed record CreateGoodsReceiptRequest
@@ -211,6 +222,13 @@ public sealed record GoodsReceiptCheckInRequest
     /// <summary>All receipt lines and the quantities counted for each.</summary>
     [Required, MinLength(1)]
     public required IReadOnlyList<GoodsReceiptCheckInLineRequest> Lines { get; init; }
+}
+
+/// <summary>Reason recorded when a manager returns a submitted receipt for correction.</summary>
+public sealed record RejectGoodsReceiptRequest
+{
+    [Required, StringLength(500, MinimumLength = 1)]
+    public string Reason { get; init; } = string.Empty;
 }
 
 /// <summary>A quality-inspection check supplied by the inspector.</summary>

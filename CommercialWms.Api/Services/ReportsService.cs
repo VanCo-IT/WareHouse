@@ -271,24 +271,26 @@ public sealed class ReportsService(CommercialWmsDbContext dbContext) : IReportsS
             join product in dbContext.Products.AsNoTracking() on orderLine.ProductId equals product.ProductId
             join unit in dbContext.Units.AsNoTracking() on orderLine.UnitId equals unit.UnitId
             where ShippedDeliveryStatuses.Contains(delivery.Status) && delivery.ShippedAt.HasValue
-            select new ShipmentReportRow(
+            select new
+            {
                 delivery.DeliveryId,
                 delivery.DeliveryNumber,
-                delivery.ShippedAt!.Value,
-                delivery.Status,
+                ShippedAt = delivery.ShippedAt!.Value,
+                DeliveryStatus = delivery.Status,
                 order.SalesOrderNumber,
-                customer.CustomerId,
-                customer.CustomerCode,
-                customer.CustomerName,
-                warehouse.WarehouseId,
-                warehouse.WarehouseCode,
-                warehouse.WarehouseName,
-                product.ProductId,
-                product.SKU,
-                product.ProductName,
-                unit.UnitId,
-                unit.UnitCode,
-                detail.Quantity);
+                CustomerId = customer.CustomerId,
+                CustomerCode = customer.CustomerCode,
+                CustomerName = customer.CustomerName,
+                WarehouseId = warehouse.WarehouseId,
+                WarehouseCode = warehouse.WarehouseCode,
+                WarehouseName = warehouse.WarehouseName,
+                ProductId = product.ProductId,
+                SKU = product.SKU,
+                ProductName = product.ProductName,
+                UnitId = unit.UnitId,
+                UnitCode = unit.UnitCode,
+                ShippedQuantity = detail.Quantity
+            };
 
         var (start, endExclusive) = GetDateRange(query.FromDate, query.ToDate);
         if (start.HasValue) rows = rows.Where(item => item.ShippedAt >= start.Value);
@@ -300,24 +302,48 @@ public sealed class ReportsService(CommercialWmsDbContext dbContext) : IReportsS
         if (status is not null) rows = rows.Where(item => item.DeliveryStatus == status);
 
         var totalCount = await rows.CountAsync(cancellationToken);
-        var quantitiesByUnit = await rows
+        var quantityRows = await rows
             .GroupBy(item => new { item.UnitId, item.UnitCode })
-            .Select(group => new ReportUnitQuantitySummary(
+            .Select(group => new
+            {
                 group.Key.UnitId,
                 group.Key.UnitCode,
-                0,
-                0,
-                0,
-                group.Sum(item => item.ShippedQuantity)))
+                ShippedQuantity = group.Sum(item => item.ShippedQuantity)
+            })
             .OrderBy(item => item.UnitCode)
             .ToListAsync(cancellationToken);
-        var items = await rows
+        var quantitiesByUnit = quantityRows.Select(item => new ReportUnitQuantitySummary(
+            item.UnitId,
+            item.UnitCode,
+            0,
+            0,
+            0,
+            item.ShippedQuantity)).ToArray();
+        var pageRows = await rows
             .OrderByDescending(item => item.ShippedAt)
             .ThenByDescending(item => item.DeliveryId)
             .ThenBy(item => item.ProductId)
             .Skip(GetOffset(query.Page, query.PageSize))
             .Take(query.PageSize)
             .ToListAsync(cancellationToken);
+        var items = pageRows.Select(item => new ShipmentReportRow(
+            item.DeliveryId,
+            item.DeliveryNumber,
+            item.ShippedAt,
+            item.DeliveryStatus,
+            item.SalesOrderNumber,
+            item.CustomerId,
+            item.CustomerCode,
+            item.CustomerName,
+            item.WarehouseId,
+            item.WarehouseCode,
+            item.WarehouseName,
+            item.ProductId,
+            item.SKU,
+            item.ProductName,
+            item.UnitId,
+            item.UnitCode,
+            item.ShippedQuantity)).ToArray();
 
         return new ShipmentReportResponse(items, query.Page, query.PageSize, totalCount, quantitiesByUnit);
     }
@@ -343,10 +369,10 @@ public sealed class ReportsService(CommercialWmsDbContext dbContext) : IReportsS
             group new { balance, lot } by new { lot.ProductId, zone.WarehouseId } into grouped
             select new
             {
-                grouped.Key.ProductId,
-                grouped.Key.WarehouseId,
-                QuantityOnHand = grouped.Sum(item => item.balance.QuantityOnHand),
-                QuantityReserved = grouped.Sum(item => item.balance.QuantityReserved)
+                ProductId = (int?)grouped.Key.ProductId,
+                WarehouseId = (int?)grouped.Key.WarehouseId,
+                QuantityOnHand = (decimal?)grouped.Sum(item => item.balance.QuantityOnHand),
+                QuantityReserved = (decimal?)grouped.Sum(item => item.balance.QuantityReserved)
             };
 
         var policies =
@@ -354,7 +380,7 @@ public sealed class ReportsService(CommercialWmsDbContext dbContext) : IReportsS
             join product in dbContext.Products.AsNoTracking() on policy.ProductId equals product.ProductId
             join warehouse in dbContext.Warehouses.AsNoTracking() on policy.WarehouseId equals warehouse.WarehouseId
             join balance in balances
-                on new { policy.ProductId, policy.WarehouseId }
+                on new { ProductId = (int?)policy.ProductId, WarehouseId = (int?)policy.WarehouseId }
                 equals new { balance.ProductId, balance.WarehouseId } into balancesForPolicy
             from balance in balancesForPolicy.DefaultIfEmpty()
             where (warehouseScope == null || warehouseScope.Contains(policy.WarehouseId))
@@ -371,19 +397,18 @@ public sealed class ReportsService(CommercialWmsDbContext dbContext) : IReportsS
                 policy.MinQuantity,
                 policy.MaxQuantity,
                 policy.SafetyQuantity,
-                QuantityOnHand = balance == null ? 0m : balance.QuantityOnHand,
-                QuantityReserved = balance == null ? 0m : balance.QuantityReserved,
-                Quantity = balance == null
-                    ? 0m
-                    : quantityBasis == "OnHand"
-                        ? balance.QuantityOnHand
-                        : balance.QuantityOnHand - balance.QuantityReserved
+                QuantityOnHand = balance.QuantityOnHand ?? 0m,
+                QuantityReserved = balance.QuantityReserved ?? 0m,
+                Quantity = quantityBasis == "OnHand"
+                    ? balance.QuantityOnHand ?? 0m
+                    : (balance.QuantityOnHand ?? 0m) - (balance.QuantityReserved ?? 0m)
             };
 
         var alerts = policies.Where(item => item.MinQuantity > 0 && item.Quantity < item.MinQuantity)
-            .Select(item => new StockAlertRow(
-                "BelowMinimum",
-                quantityBasis,
+            .Select(item => new
+            {
+                AlertType = "BelowMinimum",
+                QuantityBasis = quantityBasis,
                 item.ProductId,
                 item.SKU,
                 item.ProductName,
@@ -391,11 +416,13 @@ public sealed class ReportsService(CommercialWmsDbContext dbContext) : IReportsS
                 item.WarehouseCode,
                 item.WarehouseName,
                 item.Quantity,
-                item.MinQuantity))
+                Threshold = (decimal?)item.MinQuantity
+            })
             .Concat(policies.Where(item => item.SafetyQuantity > 0 && item.Quantity < item.SafetyQuantity)
-                .Select(item => new StockAlertRow(
-                    "BelowSafety",
-                    quantityBasis,
+                .Select(item => new
+                {
+                    AlertType = "BelowSafety",
+                    QuantityBasis = quantityBasis,
                     item.ProductId,
                     item.SKU,
                     item.ProductName,
@@ -403,11 +430,13 @@ public sealed class ReportsService(CommercialWmsDbContext dbContext) : IReportsS
                     item.WarehouseCode,
                     item.WarehouseName,
                     item.Quantity,
-                    item.SafetyQuantity)))
+                    Threshold = (decimal?)item.SafetyQuantity
+                }))
             .Concat(policies.Where(item => item.MaxQuantity.HasValue && item.Quantity > item.MaxQuantity.Value)
-                .Select(item => new StockAlertRow(
-                    "AboveMaximum",
-                    quantityBasis,
+                .Select(item => new
+                {
+                    AlertType = "AboveMaximum",
+                    QuantityBasis = quantityBasis,
                     item.ProductId,
                     item.SKU,
                     item.ProductName,
@@ -415,16 +444,28 @@ public sealed class ReportsService(CommercialWmsDbContext dbContext) : IReportsS
                     item.WarehouseCode,
                     item.WarehouseName,
                     item.Quantity,
-                    item.MaxQuantity)));
+                    Threshold = item.MaxQuantity
+                }));
 
         var totalCount = await alerts.CountAsync(cancellationToken);
-        var items = await alerts
+        var alertRows = await alerts
             .OrderBy(item => item.AlertType)
             .ThenBy(item => item.WarehouseCode)
             .ThenBy(item => item.SKU)
             .Skip(GetOffset(query.Page, query.PageSize))
             .Take(query.PageSize)
             .ToListAsync(cancellationToken);
+        var items = alertRows.Select(item => new StockAlertRow(
+            item.AlertType,
+            item.QuantityBasis,
+            item.ProductId,
+            item.SKU,
+            item.ProductName,
+            item.WarehouseId,
+            item.WarehouseCode,
+            item.WarehouseName,
+            item.Quantity,
+            item.Threshold)).ToArray();
         return new ReportPage<StockAlertRow>(items, query.Page, query.PageSize, totalCount);
     }
 
@@ -636,25 +677,27 @@ public sealed class ReportsService(CommercialWmsDbContext dbContext) : IReportsS
             join product in dbContext.Products.AsNoTracking() on lot.ProductId equals product.ProductId
             join bin in dbContext.WarehouseBins.AsNoTracking() on detail.BinId equals bin.BinId
             where CompletedStockCountStatuses.Contains(count.Status)
-            select new StockCountReportRow(
+            select new
+            {
                 count.StockCountId,
                 count.StockCountNumber,
                 count.CountDate,
                 count.Status,
-                warehouse.WarehouseId,
-                warehouse.WarehouseCode,
-                warehouse.WarehouseName,
+                WarehouseId = warehouse.WarehouseId,
+                WarehouseCode = warehouse.WarehouseCode,
+                WarehouseName = warehouse.WarehouseName,
                 detail.StockCountDetailId,
-                lot.LotId,
-                lot.LotCode,
-                product.ProductId,
-                product.SKU,
-                product.ProductName,
-                bin.BinId,
-                bin.BinCode,
+                LotId = lot.LotId,
+                LotCode = lot.LotCode,
+                ProductId = product.ProductId,
+                SKU = product.SKU,
+                ProductName = product.ProductName,
+                BinId = bin.BinId,
+                BinCode = bin.BinCode,
                 detail.SystemQuantity,
                 detail.ActualQuantity,
-                detail.DifferenceQuantity);
+                detail.DifferenceQuantity
+            };
 
         if (start.HasValue) rows = rows.Where(item => item.CountDate >= start.Value);
         if (endExclusive.HasValue) rows = rows.Where(item => item.CountDate < endExclusive.Value);
@@ -664,13 +707,32 @@ public sealed class ReportsService(CommercialWmsDbContext dbContext) : IReportsS
         if (status is not null) rows = rows.Where(item => item.Status == status);
 
         var totalCount = await rows.CountAsync(cancellationToken);
-        var items = await rows
+        var pageRows = await rows
             .OrderByDescending(item => item.CountDate)
             .ThenByDescending(item => item.StockCountId)
             .ThenBy(item => item.StockCountDetailId)
             .Skip(GetOffset(query.Page, query.PageSize))
             .Take(query.PageSize)
             .ToListAsync(cancellationToken);
+        var items = pageRows.Select(item => new StockCountReportRow(
+            item.StockCountId,
+            item.StockCountNumber,
+            item.CountDate,
+            item.Status,
+            item.WarehouseId,
+            item.WarehouseCode,
+            item.WarehouseName,
+            item.StockCountDetailId,
+            item.LotId,
+            item.LotCode,
+            item.ProductId,
+            item.SKU,
+            item.ProductName,
+            item.BinId,
+            item.BinCode,
+            item.SystemQuantity,
+            item.ActualQuantity,
+            item.DifferenceQuantity)).ToArray();
 
         return new ReportPage<StockCountReportRow>(items, query.Page, query.PageSize, totalCount);
     }

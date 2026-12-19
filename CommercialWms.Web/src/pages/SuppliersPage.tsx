@@ -10,6 +10,7 @@ import {
   StatusBadge,
   ValidationSummary,
 } from '../components/Ui'
+import { PermissionButton } from '../components/PermissionButton'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { ApiError, getErrorMessage } from '../services/apiClient'
 import { apiRoutes, catalogApi } from '../services/catalogApi'
@@ -172,9 +173,9 @@ function SupplierDialog({
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">
             Hủy
           </button>
-          <button className="btn btn-primary" disabled={saving} type="submit">
+          <PermissionButton className="btn btn-primary" disabled={saving} permissionCode={supplier ? 'suppliers.update' : 'suppliers.create'} type="submit">
             {saving ? 'Đang lưu…' : 'Lưu nhà cung cấp'}
-          </button>
+          </PermissionButton>
         </div>
       </form>
     </Modal>
@@ -290,19 +291,20 @@ function SuppliersPage() {
           <Link className="btn btn-small btn-secondary" to={`/suppliers/${item.supplierId}`}>
             Chi tiết
           </Link>
-          <button className="btn btn-small btn-secondary" onClick={() => setDialogSupplier(item)} type="button">
+          <PermissionButton className="btn btn-small btn-secondary" onClick={() => setDialogSupplier(item)} permissionCode="suppliers.update" type="button">
             Sửa
-          </button>
-          <button className="btn btn-small btn-link" onClick={() => void toggleStatus(item)} type="button">
+          </PermissionButton>
+          <PermissionButton className="btn btn-small btn-link" onClick={() => void toggleStatus(item)} permissionCode="suppliers.update-status" type="button">
             {item.isActive ? 'Ngừng' : 'Kích hoạt'}
-          </button>
-          <button
+          </PermissionButton>
+          <PermissionButton
             className="btn btn-small btn-danger-ghost"
             onClick={() => void deleteSupplier(item)}
+            permissionCode="suppliers.delete"
             type="button"
           >
             Xóa
-          </button>
+          </PermissionButton>
         </div>
       ),
     },
@@ -312,9 +314,9 @@ function SuppliersPage() {
     <div className="wms-page catalog-page suppliers-page">
       <PageHeading
         action={
-          <button className="btn btn-primary" onClick={() => setDialogSupplier(null)} type="button">
+          <PermissionButton className="btn btn-primary" onClick={() => setDialogSupplier(null)} permissionCode="suppliers.create" type="button">
             <span className="button-plus">+</span> Thêm nhà cung cấp
-          </button>
+          </PermissionButton>
         }
         description="Quản lý thông tin đối tác và trạng thái hoạt động."
         title="Nhà cung cấp"

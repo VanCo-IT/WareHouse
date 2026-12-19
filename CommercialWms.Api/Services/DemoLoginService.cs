@@ -21,6 +21,12 @@ public sealed class DemoLoginService(
     private const string ReservedSystemAdminUserName = "VanCoAdmin";
     private const string SystemAdminLabel = "VanCoAdmin";
 
+    private static readonly (string UserName, string PasswordSetting)[] CentralWarehouseQuickAccounts =
+    [
+        ("NVKhoTong", "WarehouseTestAccounts:NVKhoTong:Password"),
+        ("QLKhoTong", "WarehouseTestAccounts:QLKhoTong:Password")
+    ];
+
     private static readonly DemoAccountDefinition[] Definitions =
     [
         new("Administrator", "Quản trị viên", SystemRoles.Admin, null, null, "DEMO-ADMIN"),
@@ -31,6 +37,9 @@ public sealed class DemoLoginService(
 
     public bool IsEnabled =>
         configuration.GetValue<bool>("DemoLogin:Enabled");
+
+    public bool IsCentralWarehouseQuickLoginEnabled =>
+        configuration.GetValue<bool>("WarehouseQuickLogin:Enabled");
 
     public async Task ProvisionAsync(CancellationToken cancellationToken)
     {
@@ -111,6 +120,15 @@ public sealed class DemoLoginService(
 
         return accounts.ToArray();
     }
+
+    public IReadOnlyList<DemoLoginAccountResponse> GetCentralWarehouseQuickAccounts() =>
+        CentralWarehouseQuickAccounts
+            .Select(account => new DemoLoginAccountResponse(
+                account.UserName,
+                account.UserName,
+                configuration[account.PasswordSetting] ?? string.Empty))
+            .Where(account => !string.IsNullOrEmpty(account.Password))
+            .ToArray();
 
     private async Task EnsureDemoWarehousesAsync(CancellationToken cancellationToken)
     {

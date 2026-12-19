@@ -78,6 +78,91 @@ public sealed class ReceivingServiceTests
     }
 
     [Fact]
+    public async Task ReceiptSubmissionAndReturn_RequireCompleteCountsAndRecordStatusHistory()
+    {
+        await using var context = await CreateContextAsync(receiptLineCount: 1, receivedLineCount: 1);
+        var receiptRecord = await context.GoodsReceipts.SingleAsync();
+        receiptRecord.Status = "Draft";
+        receiptRecord.ReceivedByEmployeeId = 7;
+        var service = new ReceivingService(context);
+        var actor = AuditActor.FromClaimsPrincipal(CreatePrincipal(
+            (ClaimTypes.NameIdentifier, "42"),
+            (ClaimTypes.Name, "warehouse-manager"),
+            ("employee_id", "8")));
+
+        var submitted = await service.SubmitGoodsReceiptAsync(
+            1,
+            7,
+            CancellationToken.None,
+            AuditActor.FromClaimsPrincipal(CreatePrincipal(
+                (ClaimTypes.NameIdentifier, "41"),
+                (ClaimTypes.Name, "warehouse-staff"),
+                ("employee_id", "7"))));
+        Assert.Equal("PendingApproval", submitted.Status);
+        Assert.Contains(submitted.StatusHistory, item =>
+            item.ActionName == "GoodsReceiptSubmitted"
+            && item.PreviousStatus == "Draft"
+            && item.Status == "PendingApproval"
+            && item.ActorName == "warehouse-staff");
+
+        var returned = await service.ReturnGoodsReceiptAsync(
+            1,
+            "Thiếu chứng từ lô hàng",
+            actor.EmployeeId,
+            CancellationToken.None,
+            actor);
+        Assert.Equal("Returned", returned.Status);
+        var history = Assert.Single(
+            returned.StatusHistory,
+            item => item.ActionName == "GoodsReceiptReturned");
+        Assert.Equal("PendingApproval", history.PreviousStatus);
+        Assert.Equal("Returned", history.Status);
+        Assert.Equal("Thiếu chứng từ lô hàng", history.Reason);
+        Assert.Equal("warehouse-manager", history.ActorName);
+    }
+
+    [Fact]
+    public async Task ReceiptSubmission_RejectsUnclassifiedReceivedQuantity()
+    {
+        await using var context = await CreateContextAsync(receiptLineCount: 1, receivedLineCount: 1);
+        var receipt = await context.GoodsReceipts.SingleAsync();
+        receipt.Status = "Draft";
+        var line = await context.GoodsReceiptDetails.SingleAsync();
+        line.AcceptedQuantity = 0;
+        line.RejectedQuantity = 0;
+        await context.SaveChangesAsync();
+
+        var exception = await Record.ExceptionAsync(() =>
+            new ReceivingService(context).SubmitGoodsReceiptAsync(
+                1,
+                7,
+                CancellationToken.None));
+
+        AssertReceivingError(exception, 409);
+        Assert.Equal("Draft", (await context.GoodsReceipts.SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task ReceiptCreator_CannotApproveOwnPendingReceipt()
+    {
+        await using var context = await CreateContextAsync(receiptLineCount: 1, receivedLineCount: 1);
+        var receipt = await context.GoodsReceipts.SingleAsync();
+        receipt.Status = "PendingApproval";
+        receipt.ReceivedByEmployeeId = 7;
+        await context.SaveChangesAsync();
+
+        var exception = await Record.ExceptionAsync(() =>
+            new ReceivingService(context).ConfirmGoodsReceiptAsync(
+                1,
+                new ConfirmGoodsReceiptRequest { Putaway = [] },
+                7,
+                CancellationToken.None));
+
+        AssertReceivingError(exception, 409);
+        Assert.Empty(await context.InventoryTransactions.ToListAsync());
+    }
+
+    [Fact]
     public async Task CheckInChangedAfterQualityInspection_RequiresAnotherInspectionBeforePosting()
     {
         await using var context = await CreateContextAsync(receiptLineCount: 1, receivedLineCount: 1);
@@ -117,6 +202,7 @@ public sealed class ReceivingServiceTests
     {
         await using var context = await CreateContextAsync(receiptLineCount: 1, receivedLineCount: 1);
         var receiptRecord = await context.GoodsReceipts.SingleAsync();
+        receiptRecord.Status = "Draft";
         receiptRecord.ReceivedByEmployeeId = 7;
         var line = await context.GoodsReceiptDetails.SingleAsync();
         await context.SaveChangesAsync();
@@ -143,6 +229,14 @@ public sealed class ReceivingServiceTests
             actor.EmployeeId,
             CancellationToken.None,
             actor);
+        await service.SubmitGoodsReceiptAsync(
+            1,
+            receiptRecord.ReceivedByEmployeeId,
+            CancellationToken.None,
+            AuditActor.FromClaimsPrincipal(CreatePrincipal(
+                (ClaimTypes.NameIdentifier, "41"),
+                (ClaimTypes.Name, "warehouse-staff"),
+                ("employee_id", "7"))));
         await service.SaveQualityInspectionAsync(
             1,
             CreateInspection("Pass"),
@@ -185,13 +279,16 @@ public sealed class ReceivingServiceTests
         foreach (var action in new[]
                  {
                      "GoodsReceiptCheckedIn",
+                     "GoodsReceiptSubmitted",
                      "GoodsReceiptQualityInspected",
+                     "GoodsReceiptApproved",
                      "GoodsReceiptFinalized"
                  })
         {
             var actionAudit = await context.AuditLogs.SingleAsync(item => item.ActionName == action);
-            Assert.Equal(8, actionAudit.EmployeeId);
-            Assert.Equal("42", GetAuditActorValue(actionAudit.NewValues, "UserId"));
+            var wasSubmittedByStaff = action == "GoodsReceiptSubmitted";
+            Assert.Equal(wasSubmittedByStaff ? 7 : 8, actionAudit.EmployeeId);
+            Assert.Equal(wasSubmittedByStaff ? "41" : "42", GetAuditActorValue(actionAudit.NewValues, "UserId"));
             Assert.Equal(1, GetAuditValue<int>(actionAudit.NewValues, "WarehouseId"));
         }
 

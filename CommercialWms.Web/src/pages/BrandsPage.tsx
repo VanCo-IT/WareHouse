@@ -10,6 +10,7 @@ import {
   StatusBadge,
   ValidationSummary,
 } from '../components/Ui'
+import { PermissionButton } from '../components/PermissionButton'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { ApiError, getErrorMessage } from '../services/apiClient'
 import { apiRoutes, catalogApi } from '../services/catalogApi'
@@ -118,9 +119,9 @@ function BrandDialog({
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">
             Hủy
           </button>
-          <button className="btn btn-primary" disabled={saving} type="submit">
+          <PermissionButton className="btn btn-primary" disabled={saving} permissionCode={brand ? 'brands.update' : 'brands.create'} type="submit">
             {saving ? 'Đang lưu…' : 'Lưu thương hiệu'}
-          </button>
+          </PermissionButton>
         </div>
       </form>
     </Modal>
@@ -194,12 +195,12 @@ function BrandsPage() {
       align: 'right' as const,
       render: (item: BrandResponse) => (
         <div className="row-actions">
-          <button className="btn btn-small btn-secondary" onClick={() => setDialogBrand(item)} type="button">
+          <PermissionButton className="btn btn-small btn-secondary" onClick={() => setDialogBrand(item)} permissionCode="brands.update" type="button">
             Sửa
-          </button>
-          <button className="btn btn-small btn-danger-ghost" onClick={() => void deleteBrand(item)} type="button">
+          </PermissionButton>
+          <PermissionButton className="btn btn-small btn-danger-ghost" onClick={() => void deleteBrand(item)} permissionCode="brands.delete" type="button">
             Xóa
-          </button>
+          </PermissionButton>
         </div>
       ),
     },
@@ -209,9 +210,9 @@ function BrandsPage() {
     <div className="wms-page catalog-page brands-page">
       <PageHeading
         action={
-          <button className="btn btn-primary" onClick={() => setDialogBrand(null)} type="button">
+          <PermissionButton className="btn btn-primary" onClick={() => setDialogBrand(null)} permissionCode="brands.create" type="button">
             <span className="button-plus">+</span> Thêm thương hiệu
-          </button>
+          </PermissionButton>
         }
         description="Quản lý thương hiệu và quốc gia liên kết theo dữ liệu backend."
         title="Thương hiệu"

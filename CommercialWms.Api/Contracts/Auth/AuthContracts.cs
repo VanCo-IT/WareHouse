@@ -28,7 +28,8 @@ public sealed record AuthenticatedUserResponse(
     string UserName,
     int? EmployeeId,
     IReadOnlyList<string> Roles,
-    IReadOnlyList<WarehouseScopeResponse> WarehouseScopes);
+    IReadOnlyList<WarehouseScopeResponse> WarehouseScopes,
+    IReadOnlyList<string> FunctionalPermissions);
 
 public sealed record LoginResponse(
     string AccessToken,

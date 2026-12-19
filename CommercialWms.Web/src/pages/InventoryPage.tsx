@@ -8,6 +8,7 @@ import {
   NoticeBanner,
   PageHeading,
 } from '../components/Ui'
+import { PermissionButton } from '../components/PermissionButton'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { getErrorMessage } from '../services/apiClient'
 import {
@@ -131,9 +132,9 @@ function AdjustmentDialog({
         </label>
         <div className="modal-actions">
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">Hủy</button>
-          <button className="btn btn-primary" disabled={saving} type="submit">
+          <PermissionButton className="btn btn-primary" disabled={saving} permissionCode="inventory.create-adjustment" type="submit">
             {saving ? 'Đang lưu…' : 'Ghi điều chỉnh'}
-          </button>
+          </PermissionButton>
         </div>
       </form>
     </Modal>
@@ -282,9 +283,9 @@ function TransferDialog({
         </div>
         <div className="modal-actions">
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">Hủy</button>
-          <button className="btn btn-primary" disabled={saving || binsQuery.loading} type="submit">
+          <PermissionButton className="btn btn-primary" disabled={saving || binsQuery.loading} permissionCode="inventory.create-transfer" type="submit">
             {saving ? 'Đang chuyển…' : 'Xác nhận chuyển'}
-          </button>
+          </PermissionButton>
         </div>
       </form>
     </Modal>
@@ -408,27 +409,29 @@ export default function InventoryPage() {
       align: 'right' as const,
       render: (row: InventoryStockResponse) => (
         <div className="table-actions">
-          <button
+          <PermissionButton
             className="btn btn-small btn-secondary"
             onClick={() => {
               setSelectedStock(row)
               setDialog('adjustment')
             }}
+            permissionCode="inventory.create-adjustment"
             type="button"
           >
             Điều chỉnh
-          </button>
-          <button
+          </PermissionButton>
+          <PermissionButton
             className="btn btn-small btn-secondary"
             disabled={row.quantityAvailable <= 0}
             onClick={() => {
               setSelectedStock(row)
               setDialog('transfer')
             }}
+            permissionCode="inventory.create-transfer"
             type="button"
           >
             Chuyển
-          </button>
+          </PermissionButton>
         </div>
       ),
     },

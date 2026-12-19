@@ -14,8 +14,10 @@ using System.Text;
 var applicationArguments = new List<string>();
 var provisionDemoLogins = false;
 var provisionSystemAdmin = false;
+var provisionCentralWarehouseAccounts = false;
 string? confirmedDatabase = null;
 string? confirmedSystemAdminDatabase = null;
+string? confirmedCentralWarehouseDatabase = null;
 for (var index = 0; index < args.Length; index++)
 {
     if (args[index] == "--provision-demo-logins")
@@ -64,6 +66,29 @@ for (var index = 0; index < args.Length; index++)
         continue;
     }
 
+    if (args[index] == "--provision-central-warehouse-accounts")
+    {
+        if (provisionCentralWarehouseAccounts)
+        {
+            throw new ArgumentException("Central-warehouse account provisioning may only be specified once.");
+        }
+
+        provisionCentralWarehouseAccounts = true;
+        continue;
+    }
+
+    if (args[index] == "--confirm-central-warehouse-database")
+    {
+        if (confirmedCentralWarehouseDatabase is not null || index + 1 >= args.Length)
+        {
+            throw new ArgumentException(
+                "Specify --confirm-central-warehouse-database WareHouse exactly once with the provision command.");
+        }
+
+        confirmedCentralWarehouseDatabase = args[++index];
+        continue;
+    }
+
     applicationArguments.Add(args[index]);
 }
 
@@ -86,9 +111,22 @@ if (provisionSystemAdmin && !string.Equals(confirmedSystemAdminDatabase, "WareHo
     throw new ArgumentException(
         "SystemAdmin provisioning requires the explicit confirmation --confirm-system-admin-database WareHouse.");
 }
-if (provisionDemoLogins && provisionSystemAdmin)
+if (confirmedCentralWarehouseDatabase is not null && !provisionCentralWarehouseAccounts)
 {
-    throw new ArgumentException("Demo-login and SystemAdmin provisioning cannot be combined.");
+    throw new ArgumentException(
+        "--confirm-central-warehouse-database requires --provision-central-warehouse-accounts.");
+}
+if (provisionCentralWarehouseAccounts
+    && !string.Equals(confirmedCentralWarehouseDatabase, "WareHouse", StringComparison.Ordinal))
+{
+    throw new ArgumentException(
+        "Central-warehouse account provisioning requires --confirm-central-warehouse-database WareHouse.");
+}
+if ((provisionDemoLogins ? 1 : 0)
+    + (provisionSystemAdmin ? 1 : 0)
+    + (provisionCentralWarehouseAccounts ? 1 : 0) > 1)
+{
+    throw new ArgumentException("Only one provisioning command may be specified at a time.");
 }
 
 var builder = WebApplication.CreateBuilder(applicationArguments.ToArray());
@@ -131,6 +169,24 @@ if (provisionSystemAdmin)
     }
 
     Console.WriteLine("Confirmed SystemAdmin provisioning target: SQL Server localhost\\SQL2022, database WareHouse.");
+}
+if (provisionCentralWarehouseAccounts)
+{
+    if (!builder.Environment.IsDevelopment())
+    {
+        throw new InvalidOperationException("Central-warehouse test accounts can only be provisioned in Development.");
+    }
+
+    var sqlConnection = new SqlConnectionStringBuilder(connectionString);
+    if (!string.Equals(sqlConnection.DataSource, @"localhost\SQL2022", StringComparison.OrdinalIgnoreCase)
+        || !string.Equals(sqlConnection.InitialCatalog, "WareHouse", StringComparison.OrdinalIgnoreCase))
+    {
+        throw new InvalidOperationException(
+            "Provisioning is restricted to SQL Server localhost\\SQL2022, database WareHouse.");
+    }
+
+    Console.WriteLine(
+        "Confirmed central-warehouse account provisioning target: SQL Server localhost\\SQL2022, database WareHouse.");
 }
 
 var jwtSigningKey = builder.Configuration["Authentication:Jwt:SigningKey"];
@@ -319,8 +375,10 @@ builder.Services.AddScoped<IExternalDispatchService, ExternalDispatchService>();
 builder.Services.AddScoped<IReportsService, ReportsService>();
 builder.Services.AddScoped<IRequestsService, RequestsService>();
 builder.Services.AddScoped<WarehouseScopeAuthorizationService>();
+builder.Services.AddScoped<FunctionalPermissionAuthorizationService>();
 builder.Services.AddScoped<DemoLoginService>();
 builder.Services.AddScoped<SystemAdminProvisioningService>();
+builder.Services.AddScoped<CentralWarehouseAccountProvisioningService>();
 
 var app = builder.Build();
 
@@ -342,6 +400,15 @@ if (provisionSystemAdmin)
     Console.WriteLine("SystemAdmin provisioning validated/completed; no other roles were assigned.");
     return;
 }
+if (provisionCentralWarehouseAccounts)
+{
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider
+        .GetRequiredService<CentralWarehouseAccountProvisioningService>()
+        .ProvisionAsync(CancellationToken.None);
+    Console.WriteLine("Central warehouse test accounts provisioned; Identity stores password hashes only.");
+    return;
+}
 
 if (app.Environment.IsDevelopment())
 {
@@ -353,6 +420,7 @@ app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseMiddleware<ApiRoleBoundaryMiddleware>();
 app.UseAuthorization();
+app.UseMiddleware<FunctionalPermissionMiddleware>();
 
 app.MapControllers();
 

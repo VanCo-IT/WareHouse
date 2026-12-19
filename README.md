@@ -62,7 +62,7 @@ The command is idempotent for the correctly configured account, refuses conflict
 
 Only the SystemAdmin area can manage accounts, assign roles, link employees, manage warehouse assignments, and view audit history. New role assignments are constrained by the API; `VanCoTester` must be the account's only system role. Warehouse `Manager`/`Staff` authority comes from active warehouse assignments, not from `SystemAdmin`. `VanCoAdmin` is reserved and cannot be created, modified, deactivated, or role-edited through normal user-management endpoints. SystemAdmin API access is path-restricted; tester accounts are limited to Products, Receiving, and Outbound API paths.
 
-In Development, when `DemoLogin:Enabled` is true and `Authentication:SystemAdmin:Password` is configured, the existing Quick Login list includes `VanCoAdmin`. It fills the ordinary username/password form and authenticates through `/api/auth/login`; the API only returns configured credentials from the no-store demo endpoint in Development. Provision the account first with the explicit SystemAdmin command above. It is not created by enabling Quick Login or by starting the API.
+In Development, the legacy `/api/auth/demo-accounts` endpoint remains gated by `DemoLogin:Enabled`. The login page's central-warehouse quick-login controls are separate: they show only `NVKhoTong` and `QLKhoTong`, never render passwords, and authenticate through `/api/auth/login`. `VanCoAdmin` and the other legacy demo accounts are not offered by those controls.
 
 Identity hashes passwords; it never stores the supplied password as plaintext. Sign-in accepts either username or email. Wrong username and wrong password intentionally share one response to avoid account enumeration; disabled and locked accounts return distinct errors. Successful sign-ins and administrative account/role actions are recorded in the existing `AuditLogs` table. Access tokens expire after 60 minutes and are kept in the current browser tab's session storage. The API revalidates the user, role and active warehouse assignments on authenticated requests.
 
@@ -84,18 +84,12 @@ try {
 
 ### Development quick login
 
-Quick Login is available only in the `Development` environment when `DemoLogin:Enabled` is `true`. The four warehouse/demo usernames and passwords must be supplied using .NET User Secrets; VanCoAdmin uses its `Authentication:SystemAdmin:Password` provisioning secret. No passwords are committed to the repository or frontend. The login page only fills the regular login form and still authenticates through `/api/auth/login`.
+Central-warehouse quick login is available only in `Development` when `WarehouseQuickLogin:Enabled` is `true`. Configure the two existing account passwords using .NET User Secrets. The dedicated `/api/auth/demo-accounts/central-warehouse` endpoint returns only these two credentials with `Cache-Control: no-store`; the UI displays only their exact usernames and submits the credentials to the normal `/api/auth/login` endpoint. The API authenticates with Identity and returns the usual token and warehouse scope. Enabling this feature does not create or modify accounts.
 
 ```powershell
-dotnet user-secrets set "DemoLogin:Enabled" "true" --project CommercialWms.Api
-dotnet user-secrets set "DemoLogin:Accounts:Administrator:UserName" "<admin-email>" --project CommercialWms.Api
-dotnet user-secrets set "DemoLogin:Accounts:Administrator:Password" "<strong-password>" --project CommercialWms.Api
-dotnet user-secrets set "DemoLogin:Accounts:DongNaiManager:UserName" "<manager-email>" --project CommercialWms.Api
-dotnet user-secrets set "DemoLogin:Accounts:DongNaiManager:Password" "<strong-password>" --project CommercialWms.Api
-dotnet user-secrets set "DemoLogin:Accounts:WarehouseStaff:UserName" "<staff-email>" --project CommercialWms.Api
-dotnet user-secrets set "DemoLogin:Accounts:WarehouseStaff:Password" "<strong-password>" --project CommercialWms.Api
-dotnet user-secrets set "DemoLogin:Accounts:QualityControl:UserName" "<quality-email>" --project CommercialWms.Api
-dotnet user-secrets set "DemoLogin:Accounts:QualityControl:Password" "<strong-password>" --project CommercialWms.Api
+dotnet user-secrets set "WarehouseQuickLogin:Enabled" "true" --project CommercialWms.Api
+dotnet user-secrets set "WarehouseTestAccounts:NVKhoTong:Password" "<NVKhoTong-password>" --project CommercialWms.Api
+dotnet user-secrets set "WarehouseTestAccounts:QLKhoTong:Password" "<QLKhoTong-password>" --project CommercialWms.Api
 ```
 
 Provisioning is a separate, explicit command; enabling Quick Login does not create or modify database records on API startup:
@@ -104,7 +98,30 @@ Provisioning is a separate, explicit command; enabling Quick Login does not crea
 dotnet run --project CommercialWms.Api --launch-profile http -- --provision-demo-logins --confirm-demo-database WareHouse
 ```
 
-The provision command only accepts Development, the exact SQL Server `localhost\SQL2022`, and database `WareHouse`; it requires the explicit database confirmation above and the P1 migration to already be applied. It creates exactly four accounts through ASP.NET Core Identity, hashing passwords, and does not reset existing passwords, remove roles, or create Identity roles. The Admin role must already exist. Manager, Staff, and QualityControl receive only their respective active warehouse assignments; valid demo central/branch warehouses and employee records are added when absent. Changes are transactional. The API returns configured credentials only from `/api/auth/demo-accounts` in Development with Quick Login enabled.
+The provision command only accepts Development, the exact SQL Server `localhost\SQL2022`, and database `WareHouse`; it requires the explicit database confirmation above and the P1 migration to already be applied. It creates exactly four accounts through ASP.NET Core Identity, hashing passwords, and does not reset existing passwords, remove roles, or create Identity roles. The Admin role must already exist. Manager, Staff, and QualityControl receive only their respective active warehouse assignments; valid demo central/branch warehouses and employee records are added when absent. Changes are transactional. The legacy demo credential endpoint remains separate from the central-warehouse quick-login endpoint described above.
+
+### Central warehouse receiving test accounts
+
+The receiving workflow has two warehouse-scoped accounts: `NVKhoTong` (Staff) and `QLKhoTong` (Manager). They receive no system roles. The provisioning command associates each account with the existing active central warehouse, creates only the linked employee records when missing, hashes passwords through ASP.NET Core Identity, and does not reset an existing password. The current schema has no forced-first-login password-change flag.
+
+The reviewed migration `20261217144814_CentralWarehouseReceiptApproval` adds only the `PendingApproval` and `Returned` values to the existing goods-receipt status check constraint. It has been generated and its SQL reviewed, but **has not been applied**. Do not apply it or provision accounts until the database owner authorizes the pending migrations and confirms the target is `WareHouse`.
+
+After that authorization, configure unique initial passwords outside Git and apply the reviewed migrations manually:
+
+```powershell
+dotnet user-secrets set "WarehouseTestAccounts:NVKhoTong:Password" "<strong-unique-password>" --project CommercialWms.Api
+dotnet user-secrets set "WarehouseTestAccounts:QLKhoTong:Password" "<different-strong-unique-password>" --project CommercialWms.Api
+dotnet ef database update --project CommercialWms.Api\CommercialWms.Api.csproj --startup-project CommercialWms.Api\CommercialWms.Api.csproj
+dotnet run --project CommercialWms.Api\CommercialWms.Api.csproj -- --provision-central-warehouse-accounts --confirm-central-warehouse-database WareHouse
+```
+
+The provisioning command is Development-only, requires the configured SQL Server `localhost\SQL2022` / `WareHouse` target and all migrations to be applied, and is transactional. It refuses conflicting account/employee/warehouse assignments and never grants the system `Admin` or `SystemAdmin` roles. Initial credentials must be delivered through an approved private channel; no credentials are checked into the repository.
+
+### Centralized functional permissions
+
+Functional permissions are independent of Identity system roles and warehouse-assignment roles. The `FunctionalPermissionManagement` migration creates the permission catalog, role grants, and per-account allow/deny overrides; it is generated but **has not been applied**. Only the reserved `VanCoAdmin` SystemAdmin identity can manage permissions at `/system-admin/functional-permissions`. Role grants are the defaults, account overrides take precedence, and removing an account override restores inheritance. Every catalog, role-grant, and account-override change is written to `AuditLogs`.
+
+The API enforces mapped permissions for business controller actions and denies unmapped API endpoints by default. Login/session and protected permission-management endpoints are excluded from functional permission evaluation; their existing authentication/role protections remain in force. Existing warehouse-scope authorization still applies independently. New API actions can be registered with a stable permission code and exact controller/action mapping in the management page. Do not apply the generated migration until the database owner authorizes it.
 
 ## Restore, build, and run
 

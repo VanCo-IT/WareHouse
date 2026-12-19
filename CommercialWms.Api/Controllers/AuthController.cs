@@ -8,6 +8,7 @@ using CommercialWms.Api.Contracts.Auth;
 using CommercialWms.Api.Controllers;
 using CommercialWms.Api.Data;
 using CommercialWms.Api.Entities;
+using CommercialWms.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -22,7 +23,8 @@ public sealed class AuthController(
     CommercialWmsDbContext dbContext,
     UserManager<ApplicationUser> userManager,
     SignInManager<ApplicationUser> signInManager,
-    IConfiguration configuration) : ControllerBase
+    IConfiguration configuration,
+    FunctionalPermissionAuthorizationService permissionService) : ControllerBase
 {
     private static readonly TimeSpan TokenLifetime = TimeSpan.FromMinutes(60);
 
@@ -221,12 +223,14 @@ public sealed class AuthController(
         }
 
         var roles = await userManager.GetRolesAsync(user);
+        var warehouseScopes = await GetWarehouseScopesAsync(user, cancellationToken);
         return Ok(new AuthenticatedUserResponse(
             user.Id,
             user.UserName ?? string.Empty,
             user.EmployeeId,
             roles.ToArray(),
-            await GetWarehouseScopesAsync(user, cancellationToken)));
+            warehouseScopes,
+            await GetFunctionalPermissionsAsync(user, roles.ToArray(), warehouseScopes, cancellationToken)));
     }
 
     private async Task<LoginResponse> CreateLoginResponseAsync(
@@ -253,6 +257,8 @@ public sealed class AuthController(
 
         claims.AddRange(roles.Select(role => new Claim(ClaimTypes.Role, role)));
         var warehouseScopes = await GetWarehouseScopesAsync(user, cancellationToken);
+        var functionalPermissions = await GetFunctionalPermissionsAsync(
+            user, roles.ToArray(), warehouseScopes, cancellationToken);
         claims.AddRange(warehouseScopes.Select(scope => new Claim(
             "warehouse_scope",
             $"{scope.WarehouseId}:{scope.AssignmentRole}")));
@@ -279,7 +285,31 @@ public sealed class AuthController(
                 user.UserName ?? string.Empty,
                 user.EmployeeId,
                 roles.ToArray(),
-                warehouseScopes));
+                warehouseScopes,
+                functionalPermissions));
+    }
+
+    private async Task<IReadOnlyList<string>> GetFunctionalPermissionsAsync(
+        ApplicationUser user,
+        IReadOnlyList<string> roles,
+        IReadOnlyList<WarehouseScopeResponse> warehouseScopes,
+        CancellationToken cancellationToken)
+    {
+        if (string.Equals(user.UserName, "VanCoAdmin", StringComparison.Ordinal))
+        {
+            return (await permissionService.GetAllActivePermissionCodesAsync(cancellationToken))
+                .OrderBy(permission => permission, StringComparer.Ordinal)
+                .ToArray();
+        }
+
+        var roleNames = roles
+            .Select(role => (FunctionalPermissionRoleTypes.System, role))
+            .Concat(warehouseScopes.Select(scope =>
+                (FunctionalPermissionRoleTypes.Warehouse, scope.AssignmentRole)))
+            .ToArray();
+        var permissions = await permissionService.GetEffectivePermissionCodesAsync(
+            user.Id, roleNames, cancellationToken);
+        return permissions.OrderBy(permission => permission, StringComparer.Ordinal).ToArray();
     }
 
     private async Task<IReadOnlyList<WarehouseScopeResponse>> GetWarehouseScopesAsync(

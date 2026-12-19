@@ -20,6 +20,7 @@ import WarehousesPage from '../pages/WarehousesPage'
 import AdminManagementPage from '../pages/AdminManagementPage'
 import RequestsPage from '../pages/RequestsPage'
 import ExternalDispatchPage from '../pages/ExternalDispatchPage'
+import FunctionalPermissionManagementPage from '../pages/FunctionalPermissionManagementPage'
 import type { AuthenticatedUserResponse } from '../pages/LoginPage'
 
 interface AppRouterProps {
@@ -29,24 +30,46 @@ interface AppRouterProps {
 
 function AppRouter({ user, onLogout }: AppRouterProps) {
   const isSystemAdmin = user.roles.includes('SystemAdmin')
+  const isVanCoAdmin = user.userName === 'VanCoAdmin' && isSystemAdmin
   const isTester = user.roles.includes('VanCoTester')
-  const defaultPath = isSystemAdmin
+  const defaultPath = isVanCoAdmin
     ? '/system-admin'
     : isTester
       ? '/products'
-      : user.warehouseScopes.length > 0
-        ? '/requests'
-        : '/dashboard'
+      : [
+        ['requests.view', '/requests'],
+        ['dashboard.view', '/dashboard'],
+        ['products.view', '/products'],
+        ['categories.view', '/categories'],
+        ['countries.view', '/countries'],
+        ['currencies.view', '/currencies'],
+        ['customers.view', '/customers'],
+        ['units.view', '/units'],
+        ['manufacturers.view', '/manufacturers'],
+        ['brands.view', '/brands'],
+        ['suppliers.view', '/suppliers'],
+        ['warehouses.view', '/warehouses'],
+        ['receiving.view', '/receiving'],
+        ['outbound.view', '/outbound'],
+        ['inventory.view', '/inventory'],
+        ['external-dispatches.view', '/external-dispatches'],
+        ['reports.view', '/reports'],
+      ].find(([permissionCode]) => user.functionalPermissions.includes(permissionCode))?.[1]
+        ?? '/no-access'
   const roleRestrictedPage = (
     element: ReactNode,
     testerAllowed = false,
     systemAdminAllowed = false,
+    permissionCode?: string,
   ) => {
-    if (isSystemAdmin && !systemAdminAllowed) {
+    if (isSystemAdmin && !systemAdminAllowed && !isVanCoAdmin) {
       return <Navigate replace to="/system-admin" />
     }
     if (isTester && !testerAllowed) {
       return <Navigate replace to="/products" />
+    }
+    if (permissionCode && !user.functionalPermissions.includes(permissionCode)) {
+      return <Navigate replace to={defaultPath} />
     }
     return element
   }
@@ -56,29 +79,34 @@ function AppRouter({ user, onLogout }: AppRouterProps) {
       <Routes>
         <Route element={<AppLayout onLogout={onLogout} user={user} />}>
           <Route element={<Navigate replace to={defaultPath} />} path="/" />
-          <Route element={roleRestrictedPage(<DashboardPage />)} path="/dashboard" />
-          <Route element={roleRestrictedPage(<CategoriesPage />)} path="/categories" />
-          <Route element={roleRestrictedPage(<CountriesPage />)} path="/countries" />
-          <Route element={roleRestrictedPage(<CurrenciesPage />)} path="/currencies" />
-          <Route element={roleRestrictedPage(<CustomersPage />)} path="/customers" />
-          <Route element={roleRestrictedPage(<UnitsPage />)} path="/units" />
-          <Route element={roleRestrictedPage(<ManufacturersPage />)} path="/manufacturers" />
-          <Route element={roleRestrictedPage(<BrandsPage />)} path="/brands" />
-          <Route element={roleRestrictedPage(<ProductsPage />, true)} path="/products" />
-          <Route element={roleRestrictedPage(<SuppliersPage />)} path="/suppliers" />
-          <Route element={roleRestrictedPage(<SupplierDetailPage />)} path="/suppliers/:id" />
-          <Route element={roleRestrictedPage(<WarehousesPage />)} path="/warehouses" />
+          <Route element={roleRestrictedPage(<DashboardPage />, false, false, 'dashboard.view')} path="/dashboard" />
+          <Route element={roleRestrictedPage(<CategoriesPage />, false, false, 'categories.view')} path="/categories" />
+          <Route element={roleRestrictedPage(<CountriesPage />, false, false, 'countries.view')} path="/countries" />
+          <Route element={roleRestrictedPage(<CurrenciesPage />, false, false, 'currencies.view')} path="/currencies" />
+          <Route element={roleRestrictedPage(<CustomersPage />, false, false, 'customers.view')} path="/customers" />
+          <Route element={roleRestrictedPage(<UnitsPage />, false, false, 'units.view')} path="/units" />
+          <Route element={roleRestrictedPage(<ManufacturersPage />, false, false, 'manufacturers.view')} path="/manufacturers" />
+          <Route element={roleRestrictedPage(<BrandsPage />, false, false, 'brands.view')} path="/brands" />
+          <Route element={roleRestrictedPage(<ProductsPage />, true, false, 'products.view')} path="/products" />
+          <Route element={roleRestrictedPage(<SuppliersPage />, false, false, 'suppliers.view')} path="/suppliers" />
+          <Route element={roleRestrictedPage(<SupplierDetailPage />, false, false, 'suppliers.view')} path="/suppliers/:id" />
+          <Route element={roleRestrictedPage(<WarehousesPage />, false, false, 'warehouses.view')} path="/warehouses" />
           <Route element={<Navigate replace to={defaultPath} />} path="/admin" />
           <Route
-            element={isSystemAdmin ? <AdminManagementPage user={user} /> : <Navigate replace to={defaultPath} />}
+            element={isVanCoAdmin ? <AdminManagementPage user={user} /> : <Navigate replace to={defaultPath} />}
             path="/system-admin"
           />
-          <Route element={roleRestrictedPage(<RequestsPage user={user} />)} path="/requests/:id?" />
-          <Route element={roleRestrictedPage(<ReceivingPage />, true)} path="/receiving" />
-          <Route element={roleRestrictedPage(<InventoryPage />)} path="/inventory" />
-          <Route element={roleRestrictedPage(<OutboundPage />, true)} path="/outbound" />
-          <Route element={roleRestrictedPage(<ExternalDispatchPage user={user} />)} path="/external-dispatches" />
-          <Route element={roleRestrictedPage(<ReportsPage />)} path="/reports" />
+          <Route
+            element={isVanCoAdmin ? <FunctionalPermissionManagementPage /> : <Navigate replace to={defaultPath} />}
+            path="/system-admin/functional-permissions"
+          />
+          <Route element={<p role="status">Tài khoản chưa được cấp quyền chức năng.</p>} path="/no-access" />
+          <Route element={roleRestrictedPage(<RequestsPage user={user} />, false, false, 'requests.view')} path="/requests/:id?" />
+          <Route element={roleRestrictedPage(<ReceivingPage user={user} />, true, false, 'receiving.view')} path="/receiving" />
+          <Route element={roleRestrictedPage(<InventoryPage />, false, false, 'inventory.view')} path="/inventory" />
+          <Route element={roleRestrictedPage(<OutboundPage />, true, false, 'outbound.view')} path="/outbound" />
+          <Route element={roleRestrictedPage(<ExternalDispatchPage user={user} />, false, false, 'external-dispatches.view')} path="/external-dispatches" />
+          <Route element={roleRestrictedPage(<ReportsPage />, false, false, 'reports.view')} path="/reports" />
           <Route element={<Navigate replace to="/" />} path="*" />
         </Route>
       </Routes>

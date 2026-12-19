@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { DataTable, ErrorBanner, Icon, PageHeading } from '../components/Ui'
+import { PermissionButton } from '../components/PermissionButton'
 import type { TableColumn } from '../components/Ui'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { getErrorMessage } from '../services/apiClient'
@@ -25,6 +26,7 @@ import type {
   StockAlertRow,
   StockCountReportRow,
 } from '../types/reports'
+import './ReportsPage.css'
 
 type ReportKey =
   | 'overview'
@@ -64,6 +66,12 @@ const reportOptions: { key: ReportKey; label: string }[] = [
   { key: 'expiry-alerts', label: 'Cảnh báo hạn sử dụng' },
   { key: 'slow-moving', label: 'Hàng chậm luân chuyển' },
   { key: 'stock-counts', label: 'Kiểm kê và chênh lệch' },
+]
+
+const reportGroups: { label: string; keys: ReportKey[] }[] = [
+  { label: 'Hoạt động', keys: ['overview', 'receipts', 'shipments'] },
+  { label: 'Tồn kho', keys: ['stock', 'movements', 'stock-alerts', 'expiry-alerts', 'slow-moving'] },
+  { label: 'Kiểm tra', keys: ['stock-counts'] },
 ]
 
 const EMPTY_PRODUCTS: ProductResponse[] = []
@@ -317,6 +325,7 @@ function ReportsPage() {
   const [expiryWithinDays, setExpiryWithinDays] = useState('30')
   const [inactiveDays, setInactiveDays] = useState('90')
   const [page, setPage] = useState(1)
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
   const [queryState, setQueryState] = useState<{
     key: string
     result: ReportResult | null
@@ -423,6 +432,7 @@ function ReportsPage() {
             break
         }
         if (active) setQueryState({ key: queryKey, result: next, error: null })
+        if (active) setUpdatedAt(new Date())
       } catch (reason) {
         if (active) setQueryState({ key: queryKey, result: null, error: getErrorMessage(reason) })
       }
@@ -471,6 +481,29 @@ function ReportsPage() {
     setPage(1)
   }
 
+  function clearFilters() {
+    setFromDate('')
+    setToDate('')
+    setWarehouseId('')
+    setProductId('')
+    setSupplierId('')
+    setCustomerId('')
+    setStatus('')
+    setQuantityBasis('Available')
+    setExpiryWithinDays('30')
+    setInactiveDays('90')
+    setPage(1)
+  }
+
+  const appliedFilters = [
+    warehouseId ? warehouses.find((item) => item.warehouseId === parsedWarehouseId)?.warehouseCode : null,
+    productId ? products.find((item) => item.productId === parsedProductId)?.sku : null,
+    fromDate ? `Từ ${fromDate}` : null,
+    toDate ? `Đến ${toDate}` : null,
+    report === 'receipts' && supplierId ? suppliers.find((item) => item.supplierId === parsedSupplierId)?.supplierCode : null,
+    report === 'shipments' && customerId ? customers.find((item) => item.customerId === parsedCustomerId)?.customerCode : null,
+  ].filter((item): item is string => Boolean(item))
+
   return (
     <div className="wms-page reports-page">
       <PageHeading
@@ -479,13 +512,40 @@ function ReportsPage() {
         title="Báo cáo kho"
       />
 
-      <section className="report-intro-panel">
-        <span className="report-intro-icon"><Icon name="report" size={21} /></span>
-        <div>
-          <strong>{reportOptions.find((option) => option.key === report)?.label ?? 'Báo cáo kho'}</strong>
-          <p>Chọn phạm vi phân tích, sau đó xem dữ liệu đã ghi nhận hoặc xuất CSV trang hiện tại.</p>
+      <section className="report-navigation-panel" aria-label="Chọn loại báo cáo">
+        <div className="report-navigation-heading">
+          <div>
+            <span>TRUNG TÂM PHÂN TÍCH</span>
+            <strong>{reportOptions.find((option) => option.key === report)?.label ?? 'Báo cáo kho'}</strong>
+          </div>
+          <span className="report-live-state">
+            <i />
+            {loading ? 'Đang truy vấn' : updatedAt ? `Cập nhật ${updatedAt.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}` : 'Dữ liệu trực tiếp'}
+          </span>
         </div>
-        <span className="report-live-state"><i /> Truy vấn trực tiếp</span>
+        <div className="report-tabs">
+          {reportGroups.map((group) => (
+            <div className="report-tab-group" key={group.label}>
+              <span>{group.label}</span>
+              <div>
+                {group.keys.map((key) => {
+                  const option = reportOptions.find((item) => item.key === key)
+                  return option ? (
+                    <button
+                      aria-pressed={report === key}
+                      className={report === key ? 'is-active' : ''}
+                      key={key}
+                      onClick={() => updateReport(key)}
+                      type="button"
+                    >
+                      {option.label}
+                    </button>
+                  ) : null
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
       </section>
 
       <section className="panel report-filter-panel">
@@ -494,15 +554,20 @@ function ReportsPage() {
             <span className="report-filter-icon"><Icon name="inventory" size={16} /></span>
             <strong>Điều kiện báo cáo</strong>
           </div>
-          <span>Thay đổi bộ lọc sẽ tải lại kết quả</span>
+          <div className="report-filter-actions">
+            {appliedFilters.length > 0 ? (
+              <div className="report-filter-chips">
+                {appliedFilters.map((item) => <span key={item}>{item}</span>)}
+              </div>
+            ) : (
+              <span className="report-filter-empty">Chưa áp dụng bộ lọc riêng</span>
+            )}
+            <button className="btn btn-small btn-secondary" disabled={appliedFilters.length === 0} onClick={clearFilters} type="button">
+              Xóa bộ lọc
+            </button>
+          </div>
         </div>
         <div className="form-grid">
-          <label className="form-field">
-            <span>Loại báo cáo</span>
-            <select value={report} onChange={(event) => updateReport(event.target.value as ReportKey)}>
-              {reportOptions.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
-            </select>
-          </label>
           <label className="form-field">
             <span>Kho</span>
             <select value={warehouseId} onChange={(event) => updateFilter(setWarehouseId, event.target.value)}>
@@ -598,16 +663,85 @@ function ReportsPage() {
               <h2>{reportOptions.find((option) => option.key === report)?.label ?? 'Báo cáo kho'}</h2>
               <p>{info?.totalCount ?? 0} dòng phù hợp với điều kiện truy vấn</p>
             </div>
-            <button
+            <PermissionButton
               className="btn btn-secondary"
               disabled={table.rows.length === 0}
               onClick={() => exportCsv(table.headings, table.rows, report)}
+              permissionCode="reports.export"
               type="button"
             >
               Xuất CSV trang hiện tại
-            </button>
+            </PermissionButton>
           </div>
-          {summary.length > 0 ? (
+          {result.kind === 'overview' ? (
+            <>
+              <div className="report-overview-kpis">
+                <div data-tone="blue">
+                  <span>Phiếu nhập đã ghi nhận</span>
+                  <strong>{formatQuantity(result.overview.postedReceiptCount)}</strong>
+                </div>
+                <div data-tone="green">
+                  <span>Phiếu giao đã xuất</span>
+                  <strong>{formatQuantity(result.overview.shippedDeliveryCount)}</strong>
+                </div>
+                <div data-tone="violet">
+                  <span>Dòng tồn kho</span>
+                  <strong>{formatQuantity(result.overview.inventoryBalanceCount)}</strong>
+                </div>
+              </div>
+              {result.overview.stockByProduct.length > 0 ? (
+                <div className="report-overview-visuals">
+                  <section className="report-stock-chart" aria-label="Tồn thực tế theo sản phẩm">
+                    <div className="report-chart-heading">
+                      <div>
+                        <span>BIỂU ĐỒ TỒN THỰC TẾ</span>
+                        <strong>Phân bổ theo sản phẩm</strong>
+                      </div>
+                      <span>{result.overview.stockByProduct.length} sản phẩm</span>
+                    </div>
+                    <div className="report-stock-bars">
+                      {result.overview.stockByProduct.slice(0, 8).map((item) => {
+                        const max = Math.max(...result.overview.stockByProduct.slice(0, 8).map((stock) => stock.quantityOnHand), 1)
+                        const width = Math.max(4, (item.quantityOnHand / max) * 100)
+                        return (
+                          <div className="report-stock-bar" key={item.productId} title={`${item.productName}: ${formatQuantity(item.quantityOnHand)} ${item.baseUnitCode ?? ''}`}>
+                            <div>
+                              <strong>{item.sku}</strong>
+                              <span>{item.productName}</span>
+                            </div>
+                            <div className="report-stock-bar-track">
+                              <span style={{ width: `${width}%` }} />
+                            </div>
+                            <b>{formatQuantity(item.quantityOnHand)}</b>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </section>
+                  {result.overview.transactions.length > 0 ? (
+                    <section className="report-transaction-chart" aria-label="Loại giao dịch tồn kho">
+                      <div className="report-chart-heading">
+                        <div>
+                          <span>GIAO DỊCH</span>
+                          <strong>Số chứng từ theo loại</strong>
+                        </div>
+                      </div>
+                      <div className="report-transaction-list">
+                        {result.overview.transactions.map((item) => (
+                          <div key={item.transactionType}>
+                            <span>{item.transactionType}</span>
+                            <strong>{formatQuantity(item.count)}</strong>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="report-overview-empty">Chưa có dữ liệu tồn kho để hiển thị biểu đồ.</div>
+              )}
+            </>
+          ) : summary.length > 0 ? (
             <div className="report-summary">
               {summary.map((item, index) => (
                 <div className={`report-summary-card report-summary-card-${index % 4}`} key={item}>

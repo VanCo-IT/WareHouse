@@ -12,6 +12,9 @@ public sealed class CommercialWmsDbContext(
 {
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<ApplicationUser> ApplicationUsers => Set<ApplicationUser>();
+    public DbSet<FunctionalPermission> FunctionalPermissions => Set<FunctionalPermission>();
+    public DbSet<FunctionalPermissionRoleGrant> FunctionalPermissionRoleGrants => Set<FunctionalPermissionRoleGrant>();
+    public DbSet<FunctionalPermissionUserOverride> FunctionalPermissionUserOverrides => Set<FunctionalPermissionUserOverride>();
     public DbSet<Brand> Brands => Set<Brand>();
     public DbSet<Country> Countries => Set<Country>();
     public DbSet<Currency> Currencies => Set<Currency>();

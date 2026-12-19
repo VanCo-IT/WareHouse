@@ -7,6 +7,7 @@ import {
   Modal,
   NoticeBanner,
 } from '../components/Ui'
+import { PermissionButton } from '../components/PermissionButton'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { getErrorMessage } from '../services/apiClient'
 import { outboundApi, outboundRoutes } from '../services/outboundApi'
@@ -264,7 +265,7 @@ function CreateOrderDialog({
         </label>
         <div className="modal-actions">
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">Đóng</button>
-          <button className="btn btn-primary" disabled={saving} type="submit">{saving ? 'Đang lưu…' : 'Tạo đơn nháp'}</button>
+          <PermissionButton className="btn btn-primary" disabled={saving} permissionCode="outbound.create" type="submit">{saving ? 'Đang lưu…' : 'Tạo đơn nháp'}</PermissionButton>
         </div>
       </form>
     </Modal>
@@ -574,7 +575,7 @@ function OrderDialog({
           </div>
           <div className="modal-actions">
             <button className="btn btn-secondary" disabled={saving} onClick={() => setMode('details')} type="button">Quay lại</button>
-            <button className="btn btn-primary" disabled={saving || !warehouseId} type="submit">{saving ? 'Đang giữ chỗ…' : 'Giữ chỗ và tạo phiếu xuất'}</button>
+            <PermissionButton className="btn btn-primary" disabled={saving || !warehouseId} permissionCode="outbound.prepare" type="submit">{saving ? 'Đang giữ chỗ…' : 'Giữ chỗ và tạo phiếu xuất'}</PermissionButton>
           </div>
         </form>
       ) : (
@@ -612,18 +613,19 @@ function OrderDialog({
           ))}
           <div className="modal-actions">
             {order.status === 'Draft' ? (
-              <button
+              <PermissionButton
                 className="btn btn-primary"
                 disabled={saving}
                 onClick={() => void approveOrder()}
+                permissionCode="outbound.approve"
                 type="button"
               >
                 Admin duyệt đơn
-              </button>
+              </PermissionButton>
             ) : null}
-            {canPrepare ? <button className="btn btn-primary" disabled={saving} onClick={() => beginAllocation(order)} type="button">Phân bổ và giữ chỗ</button> : null}
+            {canPrepare ? <PermissionButton className="btn btn-primary" disabled={saving} onClick={() => beginAllocation(order)} permissionCode="outbound.prepare" type="button">Phân bổ và giữ chỗ</PermissionButton> : null}
             {order.status === 'Draft' || order.status === 'Approved' ? (
-              <button className="btn btn-danger-ghost" disabled={saving} onClick={() => void cancelOrder()} type="button">Hủy đơn</button>
+              <PermissionButton className="btn btn-danger-ghost" disabled={saving} onClick={() => void cancelOrder()} permissionCode="outbound.cancel" type="button">Hủy đơn</PermissionButton>
             ) : null}
             <button className="btn btn-secondary" onClick={onClose} type="button">Đóng</button>
           </div>
@@ -764,22 +766,23 @@ function DeliveryDialog({
             ))}
           </section>
           <div className="modal-actions">
-            {delivery.status === 'Draft' ? <button className="btn btn-primary" disabled={busy} onClick={() => void runAction(() => outboundApi.prepareDelivery(delivery.deliveryId))} type="button">Bắt đầu soạn hàng</button> : null}
+            {delivery.status === 'Draft' ? <PermissionButton className="btn btn-primary" disabled={busy} onClick={() => void runAction(() => outboundApi.prepareDelivery(delivery.deliveryId))} permissionCode="outbound.prepare" type="button">Bắt đầu soạn hàng</PermissionButton> : null}
             {delivery.status === 'Picking' ? (
               <>
-                <button className="btn btn-secondary" disabled={busy} onClick={() => setQualityOpen(true)} type="button">Kiểm tra QC</button>
-                <button
+                <PermissionButton className="btn btn-secondary" disabled={busy} onClick={() => setQualityOpen(true)} permissionCode="outbound.quality-inspection" type="button">Kiểm tra QC</PermissionButton>
+                <PermissionButton
                   className="btn btn-primary"
                   disabled={busy || delivery.inspectionHistory.length === 0}
                   onClick={openShipDialog}
+                  permissionCode="outbound.ship"
                   type="button"
                 >
                   Ghi nhận thực xuất
-                </button>
-                <button className="btn btn-danger-ghost" disabled={busy} onClick={() => void runAction(() => outboundApi.cancelDelivery(delivery.deliveryId))} type="button">Hủy phiếu</button>
+                </PermissionButton>
+                <PermissionButton className="btn btn-danger-ghost" disabled={busy} onClick={() => void runAction(() => outboundApi.cancelDelivery(delivery.deliveryId))} permissionCode="outbound.cancel" type="button">Hủy phiếu</PermissionButton>
               </>
             ) : null}
-            {delivery.status === 'Shipped' ? <button className="btn btn-primary" disabled={busy} onClick={() => void runAction(() => outboundApi.markDelivered(delivery.deliveryId))} type="button">Xác nhận đã giao</button> : null}
+            {delivery.status === 'Shipped' ? <PermissionButton className="btn btn-primary" disabled={busy} onClick={() => void runAction(() => outboundApi.markDelivered(delivery.deliveryId))} permissionCode="outbound.delivered" type="button">Xác nhận đã giao</PermissionButton> : null}
             <button className="btn btn-secondary" disabled={busy} onClick={onClose} type="button">Đóng</button>
           </div>
         </div>
@@ -846,7 +849,7 @@ function DeliveryDialog({
             </div>
             <div className="modal-actions">
               <button className="btn btn-secondary" disabled={busy} onClick={() => setShipOpen(false)} type="button">Hủy</button>
-              <button className="btn btn-primary" disabled={busy} type="submit">{busy ? 'Đang ghi nhận…' : 'Xác nhận xuất kho'}</button>
+              <PermissionButton className="btn btn-primary" disabled={busy} permissionCode="outbound.ship" type="submit">{busy ? 'Đang ghi nhận…' : 'Xác nhận xuất kho'}</PermissionButton>
             </div>
           </form>
         </Modal>
@@ -949,9 +952,9 @@ function DeliveryQualityInspectionDialog({
         </div>
         <div className="modal-actions">
           <button className="btn btn-secondary" disabled={busy} onClick={onClose} type="button">Hủy</button>
-          <button className="btn btn-primary" disabled={busy || checks.length === 0} type="submit">
+          <PermissionButton className="btn btn-primary" disabled={busy || checks.length === 0} permissionCode="outbound.quality-inspection" type="submit">
             {busy ? 'Đang lưu…' : 'Lưu kết quả QC'}
-          </button>
+          </PermissionButton>
         </div>
       </form>
     </Modal>
@@ -1027,9 +1030,9 @@ function OutboundPage() {
           {tab === 'orders' ? (
             <div className="outbound-hero-actions">
               <Link className="btn btn-secondary" to="/customers">Khách hàng</Link>
-              <button className="btn btn-primary" disabled={optionsQuery.loading || options.customers.length === 0} onClick={() => setCreateOpen(true)} type="button">
+              <PermissionButton className="btn btn-primary" disabled={optionsQuery.loading || options.customers.length === 0} onClick={() => setCreateOpen(true)} permissionCode="outbound.create" type="button">
                 + Tạo đơn
-              </button>
+              </PermissionButton>
             </div>
           ) : null}
         </div>

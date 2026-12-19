@@ -10,6 +10,7 @@ import {
   StatusBadge,
   ValidationSummary,
 } from '../components/Ui'
+import { PermissionButton } from '../components/PermissionButton'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { ApiError, getErrorMessage } from '../services/apiClient'
 import { apiRoutes, catalogApi } from '../services/catalogApi'
@@ -139,9 +140,9 @@ function CategoryDialog({ category, categories, onClose, onSaved }: CategoryDial
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">
             Hủy
           </button>
-          <button className="btn btn-primary" disabled={saving} type="submit">
+          <PermissionButton className="btn btn-primary" disabled={saving} permissionCode={category ? 'categories.update' : 'categories.create'} type="submit">
             {saving ? 'Đang lưu…' : 'Lưu danh mục'}
-          </button>
+          </PermissionButton>
         </div>
       </form>
     </Modal>
@@ -221,16 +222,17 @@ function CategoriesPage() {
       align: 'right' as const,
       render: (item: CategoryResponse) => (
         <div className="row-actions">
-          <button className="btn btn-small btn-secondary" onClick={() => setDialogCategory(item)} type="button">
+          <PermissionButton className="btn btn-small btn-secondary" onClick={() => setDialogCategory(item)} permissionCode="categories.update" type="button">
             Sửa
-          </button>
-          <button
+          </PermissionButton>
+          <PermissionButton
             className="btn btn-small btn-danger-ghost"
             onClick={() => void deleteCategory(item)}
+            permissionCode="categories.delete"
             type="button"
           >
             Xóa
-          </button>
+          </PermissionButton>
         </div>
       ),
     },
@@ -240,9 +242,9 @@ function CategoriesPage() {
     <div className="wms-page catalog-page categories-page">
       <PageHeading
         action={
-          <button className="btn btn-primary" onClick={() => setDialogCategory(null)} type="button">
+          <PermissionButton className="btn btn-primary" onClick={() => setDialogCategory(null)} permissionCode="categories.create" type="button">
             <span className="button-plus">+</span> Thêm danh mục
-          </button>
+          </PermissionButton>
         }
         description="Quản lý cây danh mục sản phẩm đang lưu trong hệ thống."
         title="Danh mục sản phẩm"

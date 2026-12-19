@@ -47,6 +47,17 @@ public interface IReceivingService
         int? checkedInByEmployeeId,
         CancellationToken cancellationToken,
         AuditActor? auditActor = null);
+    Task<GoodsReceiptResponse> SubmitGoodsReceiptAsync(
+        long id,
+        int? submittedByEmployeeId,
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null);
+    Task<GoodsReceiptResponse> ReturnGoodsReceiptAsync(
+        long id,
+        string reason,
+        int? returnedByEmployeeId,
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null);
     Task<GoodsReceiptResponse> SaveQualityInspectionAsync(
         long id,
         SaveQualityInspectionRequest request,

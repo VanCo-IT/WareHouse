@@ -18,6 +18,8 @@ internal sealed class ReceivingOperationException(int statusCode, string title, 
 public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceivingService
 {
     private const string Draft = "Draft";
+    private const string PendingApproval = "PendingApproval";
+    private const string Returned = "Returned";
     private const string Submitted = "Submitted";
     private const string Approved = "Approved";
     private const string PartiallyReceived = "PartiallyReceived";
@@ -27,6 +29,17 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
     private const string Rejected = "Rejected";
     private const string Checking = "Checking";
     private const string Cancelled = "Cancelled";
+    private static readonly string[] GoodsReceiptHistoryActions =
+    [
+        "GoodsReceiptCreated",
+        "GoodsReceiptCheckedIn",
+        "GoodsReceiptSubmitted",
+        "GoodsReceiptReturned",
+        "GoodsReceiptQualityInspected",
+        "GoodsReceiptApproved",
+        "GoodsReceiptFinalized",
+        "GoodsReceiptCancelled"
+    ];
 
     public async Task<IReadOnlyList<PurchaseOrderResponse>> GetPurchaseOrdersAsync(
         string? status,
@@ -590,9 +603,9 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         var receipt = await dbContext.GoodsReceipts
             .SingleOrDefaultAsync(item => item.GoodsReceiptId == id, cancellationToken)
             ?? throw NotFound("The goods receipt was not found.");
-        if (receipt.Status is not (Draft or Checking))
+        if (receipt.Status is not (Draft or Returned or Checking))
         {
-            throw Conflict("Only draft or checking receipts can be checked in.");
+            throw Conflict("Only draft or returned receipts can be checked in.");
         }
 
         var lines = await dbContext.GoodsReceiptDetails
@@ -640,7 +653,6 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             line.RejectedQuantity = input.RejectedQuantity;
         }
 
-        receipt.Status = lines.Any(line => line.ReceivedQuantity > 0) ? Checking : Draft;
         var checkedInAt = DateTime.UtcNow;
         dbContext.AuditLogs.Add(CreateAuditLog(
             checkedInByEmployeeId,
@@ -669,6 +681,90 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         return await BuildGoodsReceiptResponseAsync(id, cancellationToken);
     }
 
+    public async Task<GoodsReceiptResponse> SubmitGoodsReceiptAsync(
+        long id,
+        int? submittedByEmployeeId,
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+        var receipt = await dbContext.GoodsReceipts
+            .SingleOrDefaultAsync(item => item.GoodsReceiptId == id, cancellationToken)
+            ?? throw NotFound("The goods receipt was not found.");
+        if (receipt.Status is not (Draft or Returned))
+        {
+            throw Conflict("Only a draft or returned receipt can be submitted for approval.");
+        }
+
+        var lines = await dbContext.GoodsReceiptDetails
+            .Where(item => item.GoodsReceiptId == id)
+            .ToListAsync(cancellationToken);
+        if (lines.Count == 0 || !lines.Any(item => item.ReceivedQuantity > 0))
+        {
+            throw Conflict("A receipt must contain a physically received quantity before it can be submitted.");
+        }
+        if (lines.Any(item =>
+                item.AcceptedQuantity + item.RejectedQuantity != item.ReceivedQuantity))
+        {
+            throw Conflict("Every physically received unit must be classified as accepted or rejected before submission.");
+        }
+
+        var oldStatus = receipt.Status;
+        receipt.Status = PendingApproval;
+        dbContext.AuditLogs.Add(CreateAuditLog(
+            submittedByEmployeeId,
+            "GoodsReceiptSubmitted",
+            "GoodsReceipt",
+            id,
+            new { WarehouseId = receipt.WarehouseId, Status = oldStatus },
+            new { WarehouseId = receipt.WarehouseId, Status = PendingApproval },
+            auditActor: auditActor));
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return await BuildGoodsReceiptResponseAsync(id, cancellationToken);
+    }
+
+    public async Task<GoodsReceiptResponse> ReturnGoodsReceiptAsync(
+        long id,
+        string reason,
+        int? returnedByEmployeeId,
+        CancellationToken cancellationToken,
+        AuditActor? auditActor = null)
+    {
+        var normalizedReason = NormalizeOptional(reason);
+        if (normalizedReason is null)
+        {
+            throw InvalidInput("A reason is required when returning a receipt.");
+        }
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+        var receipt = await dbContext.GoodsReceipts
+            .SingleOrDefaultAsync(item => item.GoodsReceiptId == id, cancellationToken)
+            ?? throw NotFound("The goods receipt was not found.");
+        if (receipt.Status != PendingApproval)
+        {
+            throw Conflict("Only a receipt waiting for approval can be returned.");
+        }
+
+        var oldStatus = receipt.Status;
+        receipt.Status = Returned;
+        dbContext.AuditLogs.Add(CreateAuditLog(
+            returnedByEmployeeId,
+            "GoodsReceiptReturned",
+            "GoodsReceipt",
+            id,
+            new { WarehouseId = receipt.WarehouseId, Status = oldStatus },
+            new { WarehouseId = receipt.WarehouseId, Status = Returned, Reason = normalizedReason },
+            auditActor: auditActor));
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return await BuildGoodsReceiptResponseAsync(id, cancellationToken);
+    }
+
     public async Task<GoodsReceiptResponse> SaveQualityInspectionAsync(
         long id,
         SaveQualityInspectionRequest request,
@@ -681,9 +777,9 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         var receipt = await dbContext.GoodsReceipts
             .SingleOrDefaultAsync(item => item.GoodsReceiptId == id, cancellationToken)
             ?? throw NotFound("The goods receipt was not found.");
-        if (receipt.Status != Checking)
+        if (receipt.Status is not (PendingApproval or Checking))
         {
-            throw Conflict("Quality inspection is available only while a receipt is being checked.");
+            throw Conflict("Quality inspection is available only for a receipt awaiting approval.");
         }
 
         if (request.InspectorEmployeeId.HasValue
@@ -803,9 +899,15 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         var receipt = await dbContext.GoodsReceipts
             .SingleOrDefaultAsync(item => item.GoodsReceiptId == id, cancellationToken)
             ?? throw NotFound("The goods receipt was not found.");
-        if (receipt.Status != Checking)
+        if (receipt.Status is not (PendingApproval or Checking))
         {
-            throw Conflict("Only a receipt in checking status can be finalized.");
+            throw Conflict("Only a submitted receipt can be finalized.");
+        }
+        var approvalPreviousStatus = receipt.Status;
+        if (confirmedByEmployeeId.HasValue
+            && receipt.ReceivedByEmployeeId == confirmedByEmployeeId.Value)
+        {
+            throw Conflict("The employee who created a receipt cannot approve it.");
         }
 
         var order = await dbContext.PurchaseOrders
@@ -901,10 +1003,18 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             receipt.Status = Rejected;
             dbContext.AuditLogs.Add(CreateAuditLog(
                 confirmedByEmployeeId,
+                "GoodsReceiptApproved",
+                "GoodsReceipt",
+                id,
+                new { WarehouseId = receipt.WarehouseId, Status = approvalPreviousStatus },
+                new { WarehouseId = receipt.WarehouseId, Status = Rejected },
+                auditActor: auditActor));
+            dbContext.AuditLogs.Add(CreateAuditLog(
+                confirmedByEmployeeId,
                 "GoodsReceiptFinalized",
                 "GoodsReceipt",
                 id,
-                new { Status = Checking },
+                new { Status = approvalPreviousStatus },
                 new
                 {
                     WarehouseId = receipt.WarehouseId,
@@ -1134,10 +1244,24 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             : PartiallyAccepted;
         dbContext.AuditLogs.Add(CreateAuditLog(
             confirmedByEmployeeId,
+            "GoodsReceiptApproved",
+            "GoodsReceipt",
+            id,
+            new { WarehouseId = receipt.WarehouseId, Status = approvalPreviousStatus },
+            new
+            {
+                WarehouseId = receipt.WarehouseId,
+                Status = receipt.Status,
+                AcceptedQuantity = acceptedTotal,
+                RejectedQuantity = rejectedTotal
+            },
+            auditActor: auditActor));
+        dbContext.AuditLogs.Add(CreateAuditLog(
+            confirmedByEmployeeId,
             "GoodsReceiptFinalized",
             "GoodsReceipt",
             id,
-            new { Status = Checking },
+            new { Status = approvalPreviousStatus },
             new
             {
                 WarehouseId = receipt.WarehouseId,
@@ -1178,9 +1302,9 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
         var receipt = await dbContext.GoodsReceipts
             .SingleOrDefaultAsync(item => item.GoodsReceiptId == id, cancellationToken)
             ?? throw NotFound("The goods receipt was not found.");
-        if (receipt.Status is not (Draft or Checking))
+        if (receipt.Status is not (Draft or Returned or Checking))
         {
-            throw Conflict("Only draft or checking receipts can be cancelled.");
+            throw Conflict("Only a draft or returned receipt can be cancelled.");
         }
 
         var detailIds = await dbContext.GoodsReceiptDetails
@@ -1460,6 +1584,41 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             inspectionResponse = inspectionHistory[0];
         }
 
+        var historyRows = await (
+            from audit in dbContext.AuditLogs.AsNoTracking()
+            join employee in dbContext.Employees.AsNoTracking()
+                on audit.EmployeeId equals employee.EmployeeId into employeeRows
+            from employee in employeeRows.DefaultIfEmpty()
+            where audit.EntityName == "GoodsReceipt"
+                && audit.EntityId == id.ToString(CultureInfo.InvariantCulture)
+                && GoodsReceiptHistoryActions.Contains(audit.ActionName)
+            orderby audit.CreatedAt, audit.AuditLogId
+            select new
+            {
+                audit.AuditLogId,
+                audit.ActionName,
+                audit.EmployeeId,
+                EmployeeName = employee == null ? null : employee.FullName,
+                audit.CreatedAt,
+                audit.OldValues,
+                audit.NewValues
+            })
+            .ToListAsync(cancellationToken);
+        var statusHistory = historyRows.Select(item =>
+        {
+            var oldValues = ReadAuditValues(item.OldValues);
+            var newValues = ReadAuditValues(item.NewValues);
+            return new GoodsReceiptStatusHistoryResponse(
+                item.AuditLogId,
+                item.ActionName,
+                newValues.ActorName ?? item.EmployeeName,
+                item.EmployeeId,
+                ToUtcOffset(item.CreatedAt),
+                oldValues.Status,
+                newValues.Status,
+                newValues.Reason);
+        }).ToArray();
+
         return new GoodsReceiptResponse(
             header.GoodsReceiptId,
             header.ReceiptNumber,
@@ -1477,8 +1636,36 @@ public sealed class ReceivingService(CommercialWmsDbContext dbContext) : IReceiv
             header.Note,
             lines,
             inspectionResponse,
-            inspectionHistory);
+            inspectionHistory,
+            statusHistory);
     }
+
+    private static AuditValues ReadAuditValues(string? serializedValues)
+    {
+        if (string.IsNullOrWhiteSpace(serializedValues))
+        {
+            return new AuditValues(null, null, null);
+        }
+
+        using var document = JsonDocument.Parse(serializedValues);
+        var root = document.RootElement;
+        var actorName = root.TryGetProperty("Actor", out var actor)
+            && actor.TryGetProperty("UserName", out var userName)
+            ? userName.GetString()
+            : null;
+        var values = root.TryGetProperty("Values", out var wrappedValues)
+            ? wrappedValues
+            : root;
+        var status = values.TryGetProperty("Status", out var statusValue)
+            ? statusValue.GetString()
+            : null;
+        var reason = values.TryGetProperty("Reason", out var reasonValue)
+            ? reasonValue.GetString()
+            : null;
+        return new AuditValues(actorName, status, reason);
+    }
+
+    private sealed record AuditValues(string? ActorName, string? Status, string? Reason);
 
     private async Task<Dictionary<long, decimal>> GetAcceptedByOrderLineAsync(
         long purchaseOrderId,

@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ErrorBanner, Icon, Modal, PageHeading } from '../components/Ui'
+import { PermissionButton } from '../components/PermissionButton'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { getErrorMessage } from '../services/apiClient'
 import { requestApi } from '../services/requestApi'
@@ -478,7 +479,7 @@ function RequestsPage({ user }: RequestsPageProps) {
         eyebrow="Workflow kho"
         title="Yêu cầu nhập – xuất"
         action={editingDraftId === null ? (
-          <button
+          <PermissionButton
             className="btn btn-primary request-create-action"
             onClick={() => {
               if (createPanelRef.current) {
@@ -486,10 +487,11 @@ function RequestsPage({ user }: RequestsPageProps) {
                 createPanelRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
               }
             }}
+            permissionCode="requests.create"
             type="button"
           >
             <span aria-hidden="true">+</span> Tạo yêu cầu mới
-          </button>
+          </PermissionButton>
         ) : null}
       />
       <section aria-label="Luồng yêu cầu và điều chuyển" className="request-workflow">
@@ -577,9 +579,9 @@ function RequestsPage({ user }: RequestsPageProps) {
             ))}
             <button onClick={addLine} type="button">Thêm dòng sản phẩm</button>
           </div>
-          <button disabled={busy || products.length === 0 || units.length === 0 || allowedWarehouses.length === 0} type="submit">
+          <PermissionButton disabled={busy || products.length === 0 || units.length === 0 || allowedWarehouses.length === 0} permissionCode={editingDraftId === null ? 'requests.create' : 'requests.update'} type="submit">
             {busy ? 'Đang lưu...' : editingDraftId === null ? 'Tạo bản nháp' : 'Lưu thay đổi'}
-          </button>
+          </PermissionButton>
           {editingDraftId !== null ? (
             <button disabled={busy} onClick={() => {
               setEditingDraftId(null)
@@ -1070,8 +1072,8 @@ function RequestActions(props: RequestActionsProps) {
       <label className="form-field"><span>Ghi chú thao tác</span><input maxLength={500} onChange={(event) => props.onCommentChange(event.target.value)} value={props.comment} /></label>
       {isDraft && (props.isAdmin || props.isOwner) ? (
         <>
-          <button disabled={props.busy} onClick={props.onEditDraft} type="button">Chỉnh sửa bản nháp</button>
-          <button disabled={props.busy} onClick={() => void props.onAction(() => requestApi.submit(request.requestId, props.comment))} type="button">Gửi duyệt</button>
+          <PermissionButton disabled={props.busy} onClick={props.onEditDraft} permissionCode="requests.update" type="button">Chỉnh sửa bản nháp</PermissionButton>
+          <PermissionButton disabled={props.busy} onClick={() => void props.onAction(() => requestApi.submit(request.requestId, props.comment))} permissionCode="requests.submit" type="button">Gửi duyệt</PermissionButton>
         </>
       ) : null}
       {isPending && canApprove ? (
@@ -1106,8 +1108,9 @@ function RequestActions(props: RequestActionsProps) {
               </table>
             </div>
           ) : null}
-          <button
+          <PermissionButton
             disabled={props.busy || (isTransport && !props.approvalSourceId)}
+            permissionCode="requests.approve"
             onClick={() => void props.onAction(() => requestApi.approve(
               request.requestId,
               props.approvalSourceId ? Number(props.approvalSourceId) : null,
@@ -1120,20 +1123,20 @@ function RequestActions(props: RequestActionsProps) {
                 : undefined,
             ))}
             type="button"
-          >Duyệt yêu cầu</button>
+          >Duyệt yêu cầu</PermissionButton>
         </>
       ) : null}
       {isPending && canReject ? (
         <>
           <label className="form-field"><span>Lý do từ chối</span><input maxLength={500} onChange={(event) => props.onRejectionReasonChange(event.target.value)} value={props.rejectionReason} /></label>
-          <button disabled={props.busy || !props.rejectionReason.trim()} onClick={() => void props.onAction(() => requestApi.reject(request.requestId, props.rejectionReason))} type="button">Từ chối</button>
+          <PermissionButton disabled={props.busy || !props.rejectionReason.trim()} onClick={() => void props.onAction(() => requestApi.reject(request.requestId, props.rejectionReason))} permissionCode="requests.reject" type="button">Từ chối</PermissionButton>
         </>
       ) : null}
       {isApproved && isTransport && sourceCanRespond && !props.sourceAccepted && !props.sourceRejected ? (
         <>
           <label className="form-field"><span>Lý do từ chối điều chuyển</span><input maxLength={500} onChange={(event) => props.onRejectionReasonChange(event.target.value)} value={props.rejectionReason} /></label>
-          <button disabled={props.busy} onClick={() => void props.onAction(() => requestApi.transferResponse(request.requestId, true, props.comment))} type="button">Chấp nhận điều chuyển</button>
-          <button disabled={props.busy || !props.rejectionReason.trim()} onClick={() => void props.onAction(() => requestApi.transferResponse(request.requestId, false, props.rejectionReason))} type="button">Từ chối điều chuyển</button>
+          <PermissionButton disabled={props.busy} onClick={() => void props.onAction(() => requestApi.transferResponse(request.requestId, true, props.comment))} permissionCode="requests.transfer-response" type="button">Chấp nhận điều chuyển</PermissionButton>
+          <PermissionButton disabled={props.busy || !props.rejectionReason.trim()} onClick={() => void props.onAction(() => requestApi.transferResponse(request.requestId, false, props.rejectionReason))} permissionCode="requests.transfer-response" type="button">Từ chối điều chuyển</PermissionButton>
         </>
       ) : null}
       {props.sourceRejected && isTransport && props.isAdmin ? (
@@ -1144,7 +1147,7 @@ function RequestActions(props: RequestActionsProps) {
               {props.warehouses.filter((warehouse) => warehouse.isActive && warehouse.warehouseId !== request.destinationWarehouseId).map((warehouse) => <option key={warehouse.warehouseId} value={warehouse.warehouseId}>{warehouse.warehouseCode} — {warehouse.warehouseName}</option>)}
             </select>
           </label>
-          <button disabled={props.busy || !props.approvalSourceId || !props.comment.trim()} onClick={() => void props.onAction(() => requestApi.changeSource(request.requestId, Number(props.approvalSourceId), props.comment))} type="button">Chọn kho khác và gửi lại</button>
+          <PermissionButton disabled={props.busy || !props.approvalSourceId || !props.comment.trim()} onClick={() => void props.onAction(() => requestApi.changeSource(request.requestId, Number(props.approvalSourceId), props.comment))} permissionCode="requests.change-source" type="button">Chọn kho khác và gửi lại</PermissionButton>
         </>
       ) : null}
       {isApproved && isTransport && props.canAllocateStockTransfer && props.sourceAccepted && !transfer ? (
@@ -1235,7 +1238,7 @@ function RequestActions(props: RequestActionsProps) {
                   </label>
                 )
               })}
-              <button disabled={props.busy || !Object.values(props.shipmentQuantities).some((value) => Number(value) > 0)} onClick={runShipment} type="button">Ghi nhận xuất đợt này</button>
+              <PermissionButton disabled={props.busy || !Object.values(props.shipmentQuantities).some((value) => Number(value) > 0)} onClick={runShipment} permissionCode="requests.ship" type="button">Ghi nhận xuất đợt này</PermissionButton>
             </>
           ) : null}
           {canReceive && !legacyTransferQuantitiesUnknown && transfer.status !== 'Completed' ? (
@@ -1257,7 +1260,7 @@ function RequestActions(props: RequestActionsProps) {
                   </label>
                 )
               })}
-              <button disabled={props.busy || !Object.values(props.receiptQuantities).some((value) => Number(value) > 0)} onClick={runReceipt} type="button">Xác nhận nhận đợt này</button>
+              <PermissionButton disabled={props.busy || !Object.values(props.receiptQuantities).some((value) => Number(value) > 0)} onClick={runReceipt} permissionCode="requests.receive" type="button">Xác nhận nhận đợt này</PermissionButton>
             </>
           ) : null}
           {canQualityCheck && !legacyTransferQuantitiesUnknown && transfer.status !== 'Completed' ? (
@@ -1287,16 +1290,16 @@ function RequestActions(props: RequestActionsProps) {
                   </div>
                 )
               })}
-              <button disabled={props.busy || !Object.values(props.qualityQuantities).some((value) => Number(value.accepted) > 0 || Number(value.rejected) > 0)} onClick={runQuality} type="button">Lưu kết quả QC</button>
+              <PermissionButton disabled={props.busy || !Object.values(props.qualityQuantities).some((value) => Number(value.accepted) > 0 || Number(value.rejected) > 0)} onClick={runQuality} permissionCode="requests.quality" type="button">Lưu kết quả QC</PermissionButton>
             </>
           ) : null}
         </section>
       ) : null}
       {isApproved && !isTransport && props.isAdmin ? (
-        <button disabled={props.busy} onClick={() => void props.onAction(() => requestApi.start(request.requestId, props.comment))} type="button">Bắt đầu xử lý</button>
+        <PermissionButton disabled={props.busy} onClick={() => void props.onAction(() => requestApi.start(request.requestId, props.comment))} permissionCode="requests.start" type="button">Bắt đầu xử lý</PermissionButton>
       ) : null}
       {(isDraft || isPending || isApproved) && !transfer && (props.isOwner || props.isAdmin) ? (
-        <button disabled={props.busy} onClick={() => void props.onAction(() => requestApi.cancel(request.requestId, props.comment))} type="button">Hủy yêu cầu</button>
+        <PermissionButton disabled={props.busy} onClick={() => void props.onAction(() => requestApi.cancel(request.requestId, props.comment))} permissionCode="requests.cancel" type="button">Hủy yêu cầu</PermissionButton>
       ) : null}
       {isApproved && !transfer ? (
         <p className="request-stock-note">Phê duyệt và tạo phiếu không ghi tồn; xuất thực tế và QC nhận được lưu theo từng đợt.</p>

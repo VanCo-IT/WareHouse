@@ -538,6 +538,17 @@ export interface QualityInspectionResponse {
   checks: QualityInspectionCheckResponse[]
 }
 
+export interface GoodsReceiptStatusHistoryResponse {
+  auditLogId: number
+  actionName: string
+  actorName: string | null
+  employeeId: number | null
+  occurredAt: string
+  previousStatus: string | null
+  status: string | null
+  reason: string | null
+}
+
 export interface GoodsReceiptResponse {
   goodsReceiptId: number
   receiptNumber: string
@@ -556,6 +567,7 @@ export interface GoodsReceiptResponse {
   lines: GoodsReceiptDetailResponse[]
   qualityInspection: QualityInspectionResponse | null
   inspectionHistory: QualityInspectionResponse[]
+  statusHistory: GoodsReceiptStatusHistoryResponse[]
 }
 
 export interface CreateGoodsReceiptRequest {

@@ -8,6 +8,7 @@ import {
   StatusBadge,
   ValidationSummary,
 } from '../components/Ui'
+import { PermissionButton } from '../components/PermissionButton'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { ApiError, getErrorMessage } from '../services/apiClient'
 import { apiRoutes, catalogApi } from '../services/catalogApi'
@@ -1114,9 +1115,9 @@ function ProductDialog({
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">
             Hủy
           </button>
-          <button className="btn btn-primary" disabled={saving || unitsLoading || Boolean(formError)} type="submit">
+          <PermissionButton className="btn btn-primary" disabled={saving || unitsLoading || Boolean(formError)} permissionCode={product ? 'products.update' : 'products.create'} type="submit">
             {saving ? 'Đang lưu…' : 'Lưu sản phẩm'}
-          </button>
+          </PermissionButton>
         </div>
       </form>
     </Modal>
@@ -1259,12 +1260,12 @@ function ProductsPage() {
           <button className="btn btn-small btn-secondary" onClick={() => setDetailsProduct(item)} type="button">
             Chi tiết
           </button>
-          <button className="btn btn-small btn-secondary" onClick={() => setDialogProduct(item)} type="button">
+          <PermissionButton className="btn btn-small btn-secondary" onClick={() => setDialogProduct(item)} permissionCode="products.update" type="button">
             Sửa
-          </button>
-          <button className="btn btn-small btn-danger-ghost" onClick={() => void deleteProduct(item)} type="button">
+          </PermissionButton>
+          <PermissionButton className="btn btn-small btn-danger-ghost" onClick={() => void deleteProduct(item)} permissionCode="products.delete" type="button">
             Xóa
-          </button>
+          </PermissionButton>
         </div>
       ),
     },
@@ -1286,9 +1287,9 @@ function ProductsPage() {
               <small>{catalogsHaveError ? 'Một số danh mục chưa tải được' : 'Dữ liệu lấy trực tiếp từ API'}</small>
             </span>
           </div>
-          <button className="btn btn-primary" onClick={() => setDialogProduct(null)} type="button">
+          <PermissionButton className="btn btn-primary" onClick={() => setDialogProduct(null)} permissionCode="products.create" type="button">
             <span className="button-plus">+</span> Thêm sản phẩm
-          </button>
+          </PermissionButton>
         </div>
       </header>
       {notice ? <NoticeBanner message={notice} onDismiss={() => setNotice(null)} /> : null}

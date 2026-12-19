@@ -254,11 +254,8 @@ public sealed class WarehouseScopeAuthorizationServiceTests
             new GoodsReceiptCheckInRequest { Lines = [] },
             CancellationToken.None);
 
-        Assert.IsType<OkObjectResult>(managerCheckInResult.Result);
-        Assert.Equal(2, receivingProbe.CallCount);
-        var managerActor = Assert.IsType<AuditActor>(receivingProbe.Arguments![^1]);
-        Assert.Equal("manager-user", managerActor.UserId);
-        Assert.Equal(6, managerActor.EmployeeId);
+        Assert.IsType<NotFoundResult>(managerCheckInResult.Result);
+        Assert.Equal(1, receivingProbe.CallCount);
 
         var deniedReceivingService = DispatchProxy.Create<IReceivingService, ReceivingServiceProbeProxy>();
         var deniedReceivingProbe = (ReceivingServiceProbeProxy)(object)deniedReceivingService;
@@ -310,6 +307,72 @@ public sealed class WarehouseScopeAuthorizationServiceTests
 
         Assert.IsType<NotFoundResult>(deniedInspectionResult.Result);
         Assert.False(deniedOutboundProbe.WasCalled);
+    }
+
+    [Fact]
+    public async Task ReceivingController_EnforcesStaffSubmissionAndManagerApprovalRoles()
+    {
+        await using var context = CreateContext();
+        context.GoodsReceipts.Add(new GoodsReceipt
+        {
+            GoodsReceiptId = 50,
+            ReceiptNumber = "GR-APPROVAL",
+            PurchaseOrderId = 500,
+            WarehouseId = 1,
+            ReceivedAt = DateTime.UtcNow,
+            Status = "PendingApproval"
+        });
+        await context.SaveChangesAsync();
+
+        var service = DispatchProxy.Create<IReceivingService, ReceivingServiceProbeProxy>();
+        var probe = (ReceivingServiceProbeProxy)(object)service;
+        var controller = new ReceivingController(
+            service,
+            new WarehouseScopeAuthorizationService(context));
+
+        SetUser(controller, CreateUser("1:Staff", employeeId: 7));
+        var submitted = await controller.SubmitGoodsReceipt(50, CancellationToken.None);
+        Assert.IsType<OkObjectResult>(submitted.Result);
+        Assert.Equal(nameof(IReceivingService.SubmitGoodsReceiptAsync), probe.MethodName);
+
+        var staffApproval = await controller.ConfirmGoodsReceipt(
+            50,
+            new ConfirmGoodsReceiptRequest { Putaway = [] },
+            CancellationToken.None);
+        Assert.IsType<NotFoundResult>(staffApproval.Result);
+        var staffCheckIn = await controller.SaveCheckIn(
+            50,
+            new GoodsReceiptCheckInRequest { Lines = [] },
+            CancellationToken.None);
+        Assert.IsType<OkObjectResult>(staffCheckIn.Result);
+        var staffRejection = await controller.ReturnGoodsReceipt(
+            50,
+            new RejectGoodsReceiptRequest { Reason = "Correction needed" },
+            CancellationToken.None);
+        Assert.IsType<NotFoundResult>(staffRejection.Result);
+        Assert.Equal(2, probe.CallCount);
+
+        SetUser(controller, CreateUser("1:Manager", employeeId: 8));
+        var managerSubmit = await controller.SubmitGoodsReceipt(50, CancellationToken.None);
+        Assert.IsType<NotFoundResult>(managerSubmit.Result);
+        var managerCheckIn = await controller.SaveCheckIn(
+            50,
+            new GoodsReceiptCheckInRequest { Lines = [] },
+            CancellationToken.None);
+        Assert.IsType<NotFoundResult>(managerCheckIn.Result);
+        var returned = await controller.ReturnGoodsReceipt(
+            50,
+            new RejectGoodsReceiptRequest { Reason = "Correction needed" },
+            CancellationToken.None);
+        Assert.IsType<OkObjectResult>(returned.Result);
+        Assert.Equal(nameof(IReceivingService.ReturnGoodsReceiptAsync), probe.MethodName);
+        var approved = await controller.ConfirmGoodsReceipt(
+            50,
+            new ConfirmGoodsReceiptRequest { Putaway = [] },
+            CancellationToken.None);
+        Assert.IsType<OkObjectResult>(approved.Result);
+        Assert.Equal(nameof(IReceivingService.ConfirmGoodsReceiptAsync), probe.MethodName);
+        Assert.Equal(4, probe.CallCount);
     }
 
     [Fact]
@@ -501,11 +564,13 @@ public sealed class WarehouseScopeAuthorizationServiceTests
         public bool WasCalled { get; private set; }
         public int CallCount { get; private set; }
         public object?[]? Arguments { get; private set; }
+        public string? MethodName { get; private set; }
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             WasCalled = true;
             CallCount++;
+            MethodName = targetMethod?.Name;
             Arguments = args;
             return Task.FromResult<GoodsReceiptResponse>(null!);
         }

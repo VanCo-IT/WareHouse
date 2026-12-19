@@ -33,8 +33,10 @@ export const receivingRoutes = {
   }) => withQuery('/api/Receiving/receipts', filters),
   receipt: (id: number) => `/api/Receiving/receipts/${encode(id)}`,
   checkIn: (id: number) => `/api/Receiving/receipts/${encode(id)}/check-in`,
+  submitReceipt: (id: number) => `/api/Receiving/receipts/${encode(id)}/submit`,
   qualityInspection: (id: number) => `/api/Receiving/receipts/${encode(id)}/quality-inspection`,
   confirm: (id: number) => `/api/Receiving/receipts/${encode(id)}/confirm`,
+  returnReceipt: (id: number) => `/api/Receiving/receipts/${encode(id)}/reject`,
   cancelReceipt: (id: number) => `/api/Receiving/receipts/${encode(id)}/cancel`,
 }
 
@@ -78,10 +80,14 @@ export const receivingApi = {
     apiClient.post<GoodsReceiptResponse>(receivingRoutes.receipts, request),
   saveCheckIn: (id: number, request: GoodsReceiptCheckInRequest) =>
     apiClient.put<GoodsReceiptResponse>(receivingRoutes.checkIn(id), request),
+  submitReceipt: (id: number) =>
+    apiClient.post<GoodsReceiptResponse>(receivingRoutes.submitReceipt(id), {}),
   saveQualityInspection: (id: number, request: SaveQualityInspectionRequest) =>
     apiClient.put<GoodsReceiptResponse>(receivingRoutes.qualityInspection(id), request),
   confirmReceipt: (id: number, request: ConfirmGoodsReceiptRequest) =>
     apiClient.post<GoodsReceiptResponse>(receivingRoutes.confirm(id), request),
+  returnReceipt: (id: number, reason: string) =>
+    apiClient.post<GoodsReceiptResponse>(receivingRoutes.returnReceipt(id), { reason }),
   cancelReceipt: (id: number) =>
     apiClient.post<GoodsReceiptResponse>(receivingRoutes.cancelReceipt(id), {}),
 }

@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import type { PointerEvent } from 'react'
 import type { AuthenticatedUserResponse } from '../pages/LoginPage'
 import NotificationCenter from '../components/NotificationCenter'
+import { FunctionalPermissionProvider } from '../components/PermissionButton'
 import { Icon, Modal } from '../components/Ui'
 import type { IconName } from '../components/Ui'
 
@@ -10,6 +11,7 @@ interface NavigationItem {
   label: string
   path: string
   icon: IconName
+  permissionCode?: string
 }
 
 interface PinnedFeaturesState {
@@ -19,24 +21,25 @@ interface PinnedFeaturesState {
 }
 
 const navigationItems: NavigationItem[] = [
-  { label: 'Nhập hàng', path: '/receiving', icon: 'receiving' },
-  { label: 'Xuất hàng', path: '/outbound', icon: 'outbound' },
-  { label: 'Sản phẩm', path: '/products', icon: 'product' },
-  { label: 'Yêu cầu kho', path: '/requests', icon: 'request' },
-  { label: 'Tồn kho', path: '/inventory', icon: 'inventory' },
-  { label: 'Kho và vị trí', path: '/warehouses', icon: 'warehouse' },
-  { label: 'Nhà cung cấp', path: '/suppliers', icon: 'supplier' },
-  { label: 'Xuất hàng ngoài', path: '/external-dispatches', icon: 'external' },
-  { label: 'Báo cáo', path: '/reports', icon: 'report' },
-  { label: 'Tổng quan', path: '/dashboard', icon: 'overview' },
-  { label: 'Khách hàng', path: '/customers', icon: 'customer' },
-  { label: 'Danh mục', path: '/categories', icon: 'category' },
-  { label: 'Đơn vị tính', path: '/units', icon: 'unit' },
-  { label: 'Thương hiệu', path: '/brands', icon: 'brand' },
-  { label: 'Nhà sản xuất', path: '/manufacturers', icon: 'manufacturer' },
-  { label: 'Tiền tệ', path: '/currencies', icon: 'currency' },
-  { label: 'Quốc gia', path: '/countries', icon: 'country' },
+  { label: 'Nhập hàng', path: '/receiving', icon: 'receiving', permissionCode: 'receiving.view' },
+  { label: 'Xuất hàng', path: '/outbound', icon: 'outbound', permissionCode: 'outbound.view' },
+  { label: 'Sản phẩm', path: '/products', icon: 'product', permissionCode: 'products.view' },
+  { label: 'Yêu cầu kho', path: '/requests', icon: 'request', permissionCode: 'requests.view' },
+  { label: 'Tồn kho', path: '/inventory', icon: 'inventory', permissionCode: 'inventory.view' },
+  { label: 'Kho và vị trí', path: '/warehouses', icon: 'warehouse', permissionCode: 'warehouses.view' },
+  { label: 'Nhà cung cấp', path: '/suppliers', icon: 'supplier', permissionCode: 'suppliers.view' },
+  { label: 'Xuất hàng ngoài', path: '/external-dispatches', icon: 'external', permissionCode: 'external-dispatches.view' },
+  { label: 'Báo cáo', path: '/reports', icon: 'report', permissionCode: 'reports.view' },
+  { label: 'Tổng quan', path: '/dashboard', icon: 'overview', permissionCode: 'dashboard.view' },
+  { label: 'Khách hàng', path: '/customers', icon: 'customer', permissionCode: 'customers.view' },
+  { label: 'Danh mục', path: '/categories', icon: 'category', permissionCode: 'categories.view' },
+  { label: 'Đơn vị tính', path: '/units', icon: 'unit', permissionCode: 'units.view' },
+  { label: 'Thương hiệu', path: '/brands', icon: 'brand', permissionCode: 'brands.view' },
+  { label: 'Nhà sản xuất', path: '/manufacturers', icon: 'manufacturer', permissionCode: 'manufacturers.view' },
+  { label: 'Tiền tệ', path: '/currencies', icon: 'currency', permissionCode: 'currencies.view' },
+  { label: 'Quốc gia', path: '/countries', icon: 'country', permissionCode: 'countries.view' },
   { label: 'System Administration', path: '/system-admin', icon: 'admin' },
+  { label: 'Phân quyền chức năng', path: '/system-admin/functional-permissions', icon: 'admin' },
 ]
 
 const testerPaths = new Set(['/products', '/receiving', '/outbound'])
@@ -79,12 +82,16 @@ interface AppLayoutProps {
 function AppLayout({ user, onLogout }: AppLayoutProps) {
   const location = useLocation()
   const isSystemAdmin = user.roles.includes('SystemAdmin')
+  const isVanCoAdmin = user.userName === 'VanCoAdmin' && isSystemAdmin
   const isTester = user.roles.includes('VanCoTester')
-  const visibleMenuItems = isSystemAdmin
-    ? navigationItems.filter((item) => item.path === '/system-admin')
+  const visibleMenuItems = isVanCoAdmin
+    ? navigationItems.filter((item) =>
+      item.path === '/system-admin' || item.path === '/system-admin/functional-permissions')
     : isTester
       ? navigationItems.filter((item) => testerPaths.has(item.path))
-      : navigationItems.filter((item) => item.path !== '/system-admin')
+      : navigationItems.filter((item) =>
+        item.permissionCode !== undefined
+        && user.functionalPermissions.includes(item.permissionCode))
   const [pinnedStates, setPinnedStates] = useState<Record<number, PinnedFeaturesState>>(() => ({
     [user.userId]: readPinnedFeatures(user.userId),
   }))
@@ -197,6 +204,7 @@ function AppLayout({ user, onLogout }: AppLayoutProps) {
   }
 
   return (
+    <FunctionalPermissionProvider permissions={user.functionalPermissions}>
     <div className="app-shell">
       <aside className="sidebar">
         <NavLink className="brand-lockup" to="/" aria-label="Commercial WMS - Tổng quan">
@@ -310,6 +318,7 @@ function AppLayout({ user, onLogout }: AppLayoutProps) {
         </Modal>
       ) : null}
     </div>
+    </FunctionalPermissionProvider>
   )
 }
 

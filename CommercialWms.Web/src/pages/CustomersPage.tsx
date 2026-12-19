@@ -10,6 +10,7 @@ import {
   StatusBadge,
   ValidationSummary,
 } from '../components/Ui'
+import { PermissionButton } from '../components/PermissionButton'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { ApiError, getErrorMessage } from '../services/apiClient'
 import { customerApi, customerRoutes } from '../services/customerApi'
@@ -158,9 +159,9 @@ function CustomerDialog({
         </label>
         <div className="modal-actions">
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">Hủy</button>
-          <button className="btn btn-primary" disabled={saving} type="submit">
+          <PermissionButton className="btn btn-primary" disabled={saving} permissionCode={customer ? 'customers.update' : 'customers.create'} type="submit">
             {saving ? 'Đang lưu…' : 'Lưu khách hàng'}
-          </button>
+          </PermissionButton>
         </div>
       </form>
     </Modal>
@@ -231,9 +232,9 @@ function CustomerTypeDialog({
         </label>
         <div className="modal-actions">
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">Hủy</button>
-          <button className="btn btn-primary" disabled={saving} type="submit">
+          <PermissionButton className="btn btn-primary" disabled={saving} permissionCode={customerType ? 'customer-types.update' : 'customer-types.create'} type="submit">
             {saving ? 'Đang lưu…' : 'Lưu loại khách hàng'}
-          </button>
+          </PermissionButton>
         </div>
       </form>
     </Modal>
@@ -319,9 +320,9 @@ function CustomerAddressDialog({
         </label>
         <div className="modal-actions">
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">Hủy</button>
-          <button className="btn btn-primary" disabled={saving} type="submit">
+          <PermissionButton className="btn btn-primary" disabled={saving} permissionCode={address ? 'customer-addresses.update' : 'customer-addresses.create'} type="submit">
             {saving ? 'Đang lưu…' : 'Lưu địa chỉ'}
-          </button>
+          </PermissionButton>
         </div>
       </form>
     </Modal>
@@ -465,19 +466,20 @@ function CustomersPage() {
       align: 'right' as const,
       render: (customer: CustomerResponse) => (
         <div className="row-actions">
-          <button
+          <PermissionButton
             className="btn btn-small btn-secondary"
             onClick={() => setSelectedId(customer.customerId)}
+            permissionCode="customer-addresses.view"
             type="button"
           >
             Địa chỉ
-          </button>
-          <button className="btn btn-small btn-secondary" onClick={() => setDialogCustomer(customer)} type="button">
+          </PermissionButton>
+          <PermissionButton className="btn btn-small btn-secondary" onClick={() => setDialogCustomer(customer)} permissionCode="customers.update" type="button">
             Sửa
-          </button>
-          <button className="btn btn-small btn-danger-ghost" onClick={() => void deleteCustomer(customer)} type="button">
+          </PermissionButton>
+          <PermissionButton className="btn btn-small btn-danger-ghost" onClick={() => void deleteCustomer(customer)} permissionCode="customers.delete" type="button">
             Xóa
-          </button>
+          </PermissionButton>
         </div>
       ),
     },
@@ -492,8 +494,8 @@ function CustomersPage() {
       align: 'right' as const,
       render: (type: CustomerTypeResponse) => (
         <div className="row-actions">
-          <button className="btn btn-small btn-secondary" onClick={() => setDialogType(type)} type="button">Sửa</button>
-          <button className="btn btn-small btn-danger-ghost" onClick={() => void deleteCustomerType(type)} type="button">Xóa</button>
+          <PermissionButton className="btn btn-small btn-secondary" onClick={() => setDialogType(type)} permissionCode="customer-types.update" type="button">Sửa</PermissionButton>
+          <PermissionButton className="btn btn-small btn-danger-ghost" onClick={() => void deleteCustomerType(type)} permissionCode="customer-types.delete" type="button">Xóa</PermissionButton>
         </div>
       ),
     },
@@ -521,8 +523,8 @@ function CustomersPage() {
       align: 'right' as const,
       render: (address: CustomerAddressResponse) => (
         <div className="row-actions">
-          <button className="btn btn-small btn-secondary" onClick={() => setDialogAddress(address)} type="button">Sửa</button>
-          <button className="btn btn-small btn-danger-ghost" onClick={() => void deleteAddress(address)} type="button">Xóa</button>
+          <PermissionButton className="btn btn-small btn-secondary" onClick={() => setDialogAddress(address)} permissionCode="customer-addresses.update" type="button">Sửa</PermissionButton>
+          <PermissionButton className="btn btn-small btn-danger-ghost" onClick={() => void deleteAddress(address)} permissionCode="customer-addresses.delete" type="button">Xóa</PermissionButton>
         </div>
       ),
     },
@@ -532,14 +534,15 @@ function CustomersPage() {
     <div className="wms-page customers-page">
       <PageHeading
         action={
-          <button
+          <PermissionButton
             className="btn btn-primary"
             disabled={types.length === 0 || typesQuery.loading}
             onClick={() => setDialogCustomer(null)}
+            permissionCode="customers.create"
             type="button"
           >
             <span className="button-plus">+</span> Thêm khách hàng
-          </button>
+          </PermissionButton>
         }
         description="Quản lý khách hàng, phân loại và địa chỉ giao hàng dùng cho đơn bán."
         title="Khách hàng"
@@ -600,9 +603,9 @@ function CustomersPage() {
             <strong>Loại khách hàng</strong>
             <span>{typesQuery.loading ? 'Đang đồng bộ…' : `${types.length} loại`}</span>
           </div>
-          <button className="btn btn-secondary" onClick={() => setDialogType(null)} type="button">
+          <PermissionButton className="btn btn-secondary" onClick={() => setDialogType(null)} permissionCode="customer-types.create" type="button">
             <span className="button-plus">+</span> Thêm loại
-          </button>
+          </PermissionButton>
         </div>
         {typesQuery.error ? <ErrorBanner message={typesQuery.error} onRetry={typesQuery.reload} /> : null}
         <DataTable
@@ -623,9 +626,9 @@ function CustomersPage() {
             </div>
             <div className="row-actions">
               <button className="btn btn-secondary" onClick={() => setSelectedId(null)} type="button">Đóng</button>
-              <button className="btn btn-primary" onClick={() => setDialogAddress(null)} type="button">
+              <PermissionButton className="btn btn-primary" onClick={() => setDialogAddress(null)} permissionCode="customer-addresses.create" type="button">
                 <span className="button-plus">+</span> Thêm địa chỉ
-              </button>
+              </PermissionButton>
             </div>
           </div>
           {addressesQuery.error ? <ErrorBanner message={addressesQuery.error} onRetry={addressesQuery.reload} /> : null}

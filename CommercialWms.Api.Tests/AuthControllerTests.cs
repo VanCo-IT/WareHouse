@@ -377,7 +377,8 @@ public sealed class AuthControllerTests
                 dbContext,
                 userManager,
                 provider.GetRequiredService<SignInManager<ApplicationUser>>(),
-                configuration);
+                configuration,
+                new FunctionalPermissionAuthorizationService(dbContext));
             var result = await controller.Login(
                 new LoginRequest { UserName = userName, Password = password },
                 CancellationToken.None);
@@ -532,6 +533,69 @@ public sealed class AuthControllerTests
         Assert.Equal("no-store", controller.Response.Headers.CacheControl);
     }
 
+    [Fact]
+    public void CentralWarehouseQuickLoginEndpoint_ReturnsOnlyTheTwoConfiguredAccounts()
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["WarehouseQuickLogin:Enabled"] = "true",
+            ["WarehouseTestAccounts:NVKhoTong:Password"] = "NvDemo!Password123",
+            ["WarehouseTestAccounts:QLKhoTong:Password"] = "QlDemo!Password123",
+            ["DemoLogin:Accounts:Administrator:UserName"] = "unrelated-admin",
+            ["DemoLogin:Accounts:Administrator:Password"] = "Unrelated!Password123"
+        };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+        var controller = new DemoLoginController(
+            new DemoLoginService(null!, null!, null!, configuration),
+            new TestWebHostEnvironment("Development"));
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext()
+        };
+
+        var response = controller.GetCentralWarehouseAccounts();
+
+        var result = Assert.IsType<OkObjectResult>(response.Result);
+        var accounts = Assert.IsType<DemoLoginAccountResponse[]>(result.Value);
+        Assert.Equal(new[] { "NVKhoTong", "QLKhoTong" }, accounts.Select(account => account.UserName));
+        Assert.Equal(new[] { "NVKhoTong", "QLKhoTong" }, accounts.Select(account => account.Label));
+        Assert.Equal(new[] { "NvDemo!Password123", "QlDemo!Password123" }, accounts.Select(account => account.Password));
+        Assert.Equal("no-store", controller.Response.Headers.CacheControl);
+    }
+
+    [Fact]
+    public void CentralWarehouseQuickLoginEndpoint_IsUnavailableOutsideEnabledDevelopment()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["WarehouseQuickLogin:Enabled"] = "true"
+            })
+            .Build();
+        var controller = new DemoLoginController(
+            new DemoLoginService(null!, null!, null!, configuration),
+            new TestWebHostEnvironment("Production"));
+
+        var response = controller.GetCentralWarehouseAccounts();
+
+        Assert.IsType<NotFoundResult>(response.Result);
+    }
+
+    [Fact]
+    public void CentralWarehouseQuickLoginEndpoint_IsUnavailableWhenFeatureFlagIsOff()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>())
+            .Build();
+        var controller = new DemoLoginController(
+            new DemoLoginService(null!, null!, null!, configuration),
+            new TestWebHostEnvironment("Development"));
+
+        var response = controller.GetCentralWarehouseAccounts();
+
+        Assert.IsType<NotFoundResult>(response.Result);
+    }
+
     private static async Task<AuthHarness> CreateAuthHarnessAsync()
     {
         var signingKey = Convert.ToBase64String(
@@ -578,7 +642,8 @@ public sealed class AuthControllerTests
             dbContext,
             userManager,
             provider.GetRequiredService<SignInManager<ApplicationUser>>(),
-            configuration);
+            configuration,
+            new FunctionalPermissionAuthorizationService(dbContext));
         return new AuthHarness(
             provider,
             dbContext,

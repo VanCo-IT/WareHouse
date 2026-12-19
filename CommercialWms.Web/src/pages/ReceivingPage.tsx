@@ -9,11 +9,13 @@ import {
   PageHeading,
   ValidationSummary,
 } from '../components/Ui'
+import { PermissionButton } from '../components/PermissionButton'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { ApiError, getErrorMessage } from '../services/apiClient'
 import { apiRoutes } from '../services/catalogApi'
 import { receivingApi, receivingRoutes } from '../services/receivingApi'
 import { warehouseRoutes } from '../services/warehouseApi'
+import type { AuthenticatedUserResponse } from './LoginPage'
 import type {
   ConfirmGoodsReceiptRequest,
   CreatePurchaseOrderLineRequest,
@@ -47,6 +49,8 @@ function statusText(status: string) {
     PartiallyReceived: 'Nhận một phần',
     Received: 'Đã nhận đủ',
     Checking: 'Đang kiểm nhận',
+    PendingApproval: 'Chờ quản lý duyệt',
+    Returned: 'Cần xử lý lại',
     Accepted: 'Đã nhập kho',
     PartiallyAccepted: 'Nhập một phần',
     Rejected: 'Từ chối',
@@ -55,13 +59,21 @@ function statusText(status: string) {
     Failed: 'Không đạt',
     Pending: 'Chờ kiểm tra',
     Conditional: 'Có điều kiện',
+    GoodsReceiptCreated: 'Tạo phiếu nhập',
+    GoodsReceiptCheckedIn: 'Cập nhật kiểm nhận',
+    GoodsReceiptSubmitted: 'Gửi chờ duyệt',
+    GoodsReceiptReturned: 'Trả phiếu',
+    GoodsReceiptQualityInspected: 'Kiểm tra chất lượng',
+    GoodsReceiptApproved: 'Duyệt nhập kho',
+    GoodsReceiptFinalized: 'Hoàn tất nhập kho',
+    GoodsReceiptCancelled: 'Hủy phiếu',
   }
   return labels[status] ?? status
 }
 
 function statusTone(status: string) {
   if (['Accepted', 'Approved', 'Passed', 'Pass'].includes(status)) return 'success'
-  if (['PartiallyAccepted', 'Submitted', 'PartiallyReceived', 'Pending', 'Conditional'].includes(status)) return 'warning'
+  if (['PartiallyAccepted', 'Submitted', 'PendingApproval', 'Returned', 'PartiallyReceived', 'Pending', 'Conditional'].includes(status)) return 'warning'
   if (status === 'Checking') return 'progress'
   if (['Rejected', 'Failed', 'Fail', 'Cancelled'].includes(status)) return 'danger'
   return 'neutral'
@@ -343,7 +355,7 @@ function CreatePurchaseOrderDialog({
         </section>
         <div className="modal-actions">
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">Hủy</button>
-          <button className="btn btn-primary" disabled={saving} type="submit">{saving ? 'Đang lưu…' : 'Tạo đơn nháp'}</button>
+          <PermissionButton className="btn btn-primary" disabled={saving} permissionCode="receiving.create" type="submit">{saving ? 'Đang lưu…' : 'Tạo đơn nháp'}</PermissionButton>
         </div>
       </form>
     </Modal>
@@ -448,7 +460,7 @@ function CreateReceiptDialog({
             </label>
             <div className="modal-actions">
               <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">Hủy</button>
-              <button className="btn btn-primary" disabled={saving || activeWarehouses.length === 0} type="submit">{saving ? 'Đang tạo…' : 'Tạo phiếu nháp'}</button>
+              <PermissionButton className="btn btn-primary" disabled={saving || activeWarehouses.length === 0} permissionCode="receiving.create" type="submit">{saving ? 'Đang tạo…' : 'Tạo phiếu nháp'}</PermissionButton>
             </div>
           </>
         )}
@@ -554,7 +566,7 @@ function CheckInDialog({
         <p className="form-help">Phần thực nhận chưa phân loại được tính là hàng chờ xử lý. Phải phân loại hết và có QC phù hợp trước khi xác nhận nhập kho.</p>
         <div className="modal-actions">
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">Hủy</button>
-          <button className="btn btn-primary" disabled={saving} type="submit">{saving ? 'Đang lưu…' : 'Lưu kiểm nhận'}</button>
+          <PermissionButton className="btn btn-primary" disabled={saving} permissionCode="receiving.check-in" type="submit">{saving ? 'Đang lưu…' : 'Lưu kiểm nhận'}</PermissionButton>
         </div>
       </form>
     </Modal>
@@ -658,9 +670,9 @@ function QualityInspectionDialog({
         </div>
         <div className="modal-actions">
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">Hủy</button>
-          <button className="btn btn-primary" disabled={saving || checks.length === 0} type="submit">
+          <PermissionButton className="btn btn-primary" disabled={saving || checks.length === 0} permissionCode="receiving.quality-inspection" type="submit">
             {saving ? 'Đang lưu…' : 'Lưu kết quả'}
-          </button>
+          </PermissionButton>
         </div>
       </form>
     </Modal>
@@ -910,8 +922,9 @@ function ConfirmReceiptDialog({
         {acceptedLines.length === 0 ? <p>Không có số lượng được chấp nhận để nhập vào tồn kho.</p> : null}
         <div className="modal-actions">
           <button className="btn btn-secondary" disabled={saving} onClick={onClose} type="button">Hủy</button>
-          <button
+          <PermissionButton
             className="btn btn-primary"
+            permissionCode="receiving.confirm"
             disabled={
               saving
               || binsQuery.loading
@@ -924,7 +937,7 @@ function ConfirmReceiptDialog({
             type="submit"
           >
             {saving ? 'Đang xác nhận…' : 'Xác nhận và cập nhật tồn'}
-          </button>
+          </PermissionButton>
         </div>
       </form>
     </Modal>
@@ -935,19 +948,59 @@ function ReceiptDetailDialog({
   receipt,
   manufacturers,
   countries,
+  allowEdit,
+  allowReview,
+  allowQualityControl,
   onClose,
   onChanged,
 }: {
   receipt: GoodsReceiptResponse
   manufacturers: ManufacturerResponse[]
   countries: CountryResponse[]
+  allowEdit: boolean
+  allowReview: boolean
+  allowQualityControl: boolean
   onClose: () => void
   onChanged: () => void
 }) {
   const [dialog, setDialog] = useState<'checkin' | 'quality' | 'confirm' | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const canEdit = receipt.status === 'Draft' || receipt.status === 'Checking'
+  const [returnReason, setReturnReason] = useState('')
+  const [showReturnForm, setShowReturnForm] = useState(false)
+  const canEdit = allowEdit && ['Draft', 'Returned', 'Checking'].includes(receipt.status)
+  const canSubmit = canEdit
+    && ['Draft', 'Returned'].includes(receipt.status)
+    && receipt.lines.some((line) => line.receivedQuantity > 0)
+    && receipt.lines.every((line) =>
+      line.receivedQuantity === line.acceptedQuantity + line.rejectedQuantity)
+  const canReviewPending = allowReview && receipt.status === 'PendingApproval'
+  const canInspect = (allowReview || allowQualityControl)
+    && ['PendingApproval', 'Checking'].includes(receipt.status)
   const hasInspection = receipt.qualityInspection !== null
+
+  async function submitForApproval() {
+    if (!window.confirm(`Gửi phiếu ${receipt.receiptNumber} sang quản lý duyệt?`)) return
+    setError(null)
+    try {
+      await receivingApi.submitReceipt(receipt.goodsReceiptId)
+      onChanged()
+      onClose()
+    } catch (submitError) {
+      setError(getErrorMessage(submitError))
+    }
+  }
+
+  async function returnForCorrection(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError(null)
+    try {
+      await receivingApi.returnReceipt(receipt.goodsReceiptId, returnReason.trim())
+      onChanged()
+      onClose()
+    } catch (returnError) {
+      setError(getErrorMessage(returnError))
+    }
+  }
 
   async function cancelReceipt() {
     if (!window.confirm(`Hủy phiếu nhập ${receipt.receiptNumber}?`)) return
@@ -1040,21 +1093,61 @@ function ReceiptDetailDialog({
             </>
           ) : <p>Chưa có kết quả kiểm tra.</p>}
         </section>
+        <section className="receiving-inspection">
+          <div className="receiving-detail-section-heading">
+            <h3>Lịch sử phiếu</h3>
+            <span>{receipt.statusHistory.length} sự kiện</span>
+          </div>
+          {receipt.statusHistory.length > 0 ? (
+            <ol className="receiving-status-history">
+              {receipt.statusHistory.map((entry) => (
+                <li key={entry.auditLogId}>
+                  <strong>{statusText(entry.status ?? entry.actionName)}</strong>
+                  <span>{entry.actorName ?? entry.employeeId ?? 'Hệ thống'} · {new Date(entry.occurredAt).toLocaleString('vi-VN')}</span>
+                  {entry.reason ? <small>Lý do trả phiếu: {entry.reason}</small> : null}
+                </li>
+              ))}
+            </ol>
+          ) : <p>Chưa có lịch sử trạng thái.</p>}
+        </section>
         <div className="modal-actions">
           {canEdit ? (
             <>
-              <button className="btn btn-secondary" onClick={() => setDialog('checkin')} type="button">Kiểm nhận</button>
-              <button className="btn btn-secondary" disabled={receipt.status !== 'Checking'} onClick={() => setDialog('quality')} type="button">
-                {hasInspection ? 'Cập nhật kiểm tra' : 'Kiểm tra chất lượng'}
-              </button>
-              {hasInspection && ['Passed', 'Failed'].includes(receipt.qualityInspection?.result ?? '') ? (
-                <button className="btn btn-primary" onClick={() => setDialog('confirm')} type="button">Xác nhận nhập kho</button>
+              <PermissionButton className="btn btn-secondary" onClick={() => setDialog('checkin')} permissionCode="receiving.check-in" type="button">Kiểm nhận</PermissionButton>
+              {canSubmit ? (
+                <PermissionButton className="btn btn-primary" onClick={() => void submitForApproval()} permissionCode="receiving.submit" type="button">Gửi chờ duyệt</PermissionButton>
               ) : null}
-              <button className="btn btn-danger-ghost" onClick={() => void cancelReceipt()} type="button">Hủy phiếu</button>
+              {allowReview && ['Draft', 'Returned'].includes(receipt.status) ? (
+                <PermissionButton className="btn btn-danger-ghost" onClick={() => void cancelReceipt()} permissionCode="receiving.cancel" type="button">Hủy phiếu</PermissionButton>
+              ) : null}
+            </>
+          ) : null}
+          {canInspect ? (
+            <>
+              <PermissionButton className="btn btn-secondary" onClick={() => setDialog('quality')} permissionCode="receiving.quality-inspection" type="button">
+                {hasInspection ? 'Cập nhật kiểm tra' : 'Kiểm tra chất lượng'}
+              </PermissionButton>
+              {canReviewPending && hasInspection && ['Passed', 'Failed'].includes(receipt.qualityInspection?.result ?? '') ? (
+                <PermissionButton className="btn btn-primary" onClick={() => setDialog('confirm')} permissionCode="receiving.confirm" type="button">Duyệt & ghi tồn</PermissionButton>
+              ) : null}
+              {canReviewPending ? (
+                <PermissionButton className="btn btn-danger-ghost" onClick={() => setShowReturnForm((current) => !current)} permissionCode="receiving.reject" type="button">
+                  Trả phiếu
+                </PermissionButton>
+              ) : null}
             </>
           ) : null}
           <button className="btn btn-secondary" onClick={onClose} type="button">Đóng</button>
         </div>
+        {showReturnForm ? (
+          <form className="form-stack" onSubmit={(event) => void returnForCorrection(event)}>
+            <label className="form-field">
+              <span>Lý do trả phiếu <b>*</b></span>
+              <textarea maxLength={500} minLength={1} onChange={(event) => setReturnReason(event.target.value)} required rows={3} value={returnReason} />
+            </label>
+            <PermissionButton className="btn btn-danger-ghost" disabled={!returnReason.trim()} permissionCode="receiving.reject" type="submit">Xác nhận trả phiếu</PermissionButton>
+          </form>
+        ) : null}
       </Modal>
       {dialog === 'checkin' ? (
         <CheckInDialog
@@ -1092,8 +1185,12 @@ function ReceiptDetailDialog({
   )
 }
 
-function ReceivingPage() {
-  const ordersQuery = useApiQuery<PurchaseOrderResponse[]>(receivingRoutes.purchaseOrders)
+function ReceivingPage({ user }: { user: AuthenticatedUserResponse }) {
+  const isAdmin = user.roles.includes('Admin')
+  const hasStaffScope = user.warehouseScopes.some((scope) => scope.assignmentRole === 'Staff')
+  const ordersQuery = useApiQuery<PurchaseOrderResponse[]>(
+    isAdmin || hasStaffScope ? receivingRoutes.purchaseOrders : null,
+  )
   const suppliersQuery = useApiQuery<SupplierResponse[]>(apiRoutes.suppliers)
   const productsQuery = useApiQuery<ProductResponse[]>(apiRoutes.products)
   const currenciesQuery = useApiQuery<CurrencyResponse[]>(apiRoutes.currencies)
@@ -1151,7 +1248,9 @@ function ReceivingPage() {
   const activeSuppliers = (suppliersQuery.data ?? []).filter((supplier) => supplier.isActive)
   const activeProducts = (productsQuery.data ?? []).filter((product) => product.isActive)
   const activeCurrencies = (currenciesQuery.data ?? []).filter((currency) => currency.isActive)
-  const activeWarehouses = (warehousesQuery.data ?? []).filter((warehouse) => warehouse.isActive)
+  const scopedWarehouses = (warehousesQuery.data ?? []).filter((warehouse) =>
+    isAdmin || user.warehouseScopes.some((scope) => scope.warehouseId === warehouse.warehouseId))
+  const activeWarehouses = scopedWarehouses.filter((warehouse) => warehouse.isActive)
   const orderOptionQueries = [suppliersQuery, productsQuery, currenciesQuery]
   const orderOptionsLoading = orderOptionQueries.some((query) => query.loading)
   const orderOptionsError = orderOptionQueries.some((query) => query.error !== null)
@@ -1160,8 +1259,13 @@ function ReceivingPage() {
     activeProducts.length === 0 ? 'sản phẩm hoạt động' : null,
     activeCurrencies.length === 0 ? 'tiền tệ hoạt động' : null,
   ].filter((label): label is string => label !== null)
-  const canCreateOrder = !orderOptionsLoading && !orderOptionsError && missingOrderOptions.length === 0
+  const canCreateOrder = isAdmin
+    && !orderOptionsLoading
+    && !orderOptionsError
+    && missingOrderOptions.length === 0
   const canCreateReceipt =
+    (isAdmin || hasStaffScope)
+    &&
     eligibleOrderCount > 0
     && !warehousesQuery.loading
     && !warehousesQuery.error
@@ -1175,7 +1279,7 @@ function ReceivingPage() {
   const receiptKpis = [
     { label: 'Phiếu trong kết quả', value: receipts.length, tone: 'blue', icon: 'receiving' as const },
     { label: 'Phiếu nháp', value: receipts.filter((receipt) => receipt.status === 'Draft').length, tone: 'neutral', icon: 'request' as const },
-    { label: 'Đang kiểm nhận', value: receipts.filter((receipt) => receipt.status === 'Checking').length, tone: 'amber', icon: 'clock' as const },
+    { label: 'Chờ quản lý duyệt', value: receipts.filter((receipt) => receipt.status === 'PendingApproval').length, tone: 'amber', icon: 'clock' as const },
     {
       label: 'Đã ghi nhận tồn',
       value: receipts.filter((receipt) => ['Accepted', 'PartiallyAccepted'].includes(receipt.status)).length,
@@ -1261,13 +1365,13 @@ function ReceivingPage() {
       render: (order: PurchaseOrderResponse) => (
         <div className="table-actions">
           {order.status === 'Draft' ? (
-            <button className="btn btn-small btn-secondary" onClick={() => void updateOrderStatus(order, 'submit')} type="button">Gửi duyệt</button>
+            <PermissionButton className="btn btn-small btn-secondary" onClick={() => void updateOrderStatus(order, 'submit')} permissionCode="receiving.submit" type="button">Gửi duyệt</PermissionButton>
           ) : null}
           {order.status === 'Submitted' ? (
-            <button className="btn btn-small btn-primary" onClick={() => void updateOrderStatus(order, 'approve')} type="button">Duyệt</button>
+            <PermissionButton className="btn btn-small btn-primary" onClick={() => void updateOrderStatus(order, 'approve')} permissionCode="receiving.approve" type="button">Duyệt</PermissionButton>
           ) : null}
           {order.status === 'Draft' || order.status === 'Submitted' ? (
-            <button className="btn btn-small btn-danger-ghost" onClick={() => void updateOrderStatus(order, 'cancel')} type="button">Hủy</button>
+            <PermissionButton className="btn btn-small btn-danger-ghost" onClick={() => void updateOrderStatus(order, 'cancel')} permissionCode="receiving.cancel" type="button">Hủy</PermissionButton>
           ) : null}
         </div>
       ),
@@ -1323,22 +1427,28 @@ function ReceivingPage() {
               </span>
             </div>
             <div className="receiving-quick-actions" aria-label="Thao tác nhanh">
-              <button
-                className={tab === 'orders' ? 'btn btn-primary' : 'btn btn-secondary'}
-                disabled={!canCreateOrder}
-                onClick={() => setCreateOrder(true)}
-                type="button"
-              >
-                + Đơn mua
-              </button>
-              <button
-                className={tab === 'receipts' ? 'btn btn-primary' : 'btn btn-secondary'}
-                disabled={!canCreateReceipt}
-                onClick={() => setCreateReceipt(true)}
-                type="button"
-              >
-                + Phiếu nhập
-              </button>
+              {isAdmin ? (
+                <PermissionButton
+                  className={tab === 'orders' ? 'btn btn-primary' : 'btn btn-secondary'}
+                  disabled={!canCreateOrder}
+                  onClick={() => setCreateOrder(true)}
+                  permissionCode="receiving.create"
+                  type="button"
+                >
+                  + Đơn mua
+                </PermissionButton>
+              ) : null}
+              {isAdmin || hasStaffScope ? (
+                <PermissionButton
+                  className={tab === 'receipts' ? 'btn btn-primary' : 'btn btn-secondary'}
+                  disabled={!canCreateReceipt}
+                  onClick={() => setCreateReceipt(true)}
+                  permissionCode="receiving.create"
+                  type="button"
+                >
+                  + Phiếu nhập
+                </PermissionButton>
+              ) : null}
             </div>
           </div>
         )}
@@ -1356,8 +1466,9 @@ function ReceivingPage() {
           <li><span>01</span><strong>Đơn mua duyệt</strong></li>
           <li><span>02</span><strong>Tạo phiếu</strong></li>
           <li><span>03</span><strong>Kiểm nhận</strong></li>
-          <li><span>04</span><strong>Kiểm tra QC</strong></li>
-          <li><span>05</span><strong>Put-away</strong></li>
+          <li><span>04</span><strong>Gửi chờ duyệt</strong></li>
+          <li><span>05</span><strong>QC & duyệt</strong></li>
+          <li><span>06</span><strong>Put-away</strong></li>
         </ol>
       </section>
       <section aria-label={tab === 'receipts' ? 'Thống kê phiếu nhập' : 'Thống kê đơn mua'} className="receiving-kpi-strip">
@@ -1415,15 +1526,17 @@ function ReceivingPage() {
           >
             Phiếu nhập             <span>{receiptsQuery.loading ? '…' : receipts.length}</span>
           </button>
-          <button
-            aria-selected={tab === 'orders'}
-            className={tab === 'orders' ? 'receiving-tab active' : 'receiving-tab'}
-            onClick={() => { setTab('orders'); setSearch('') }}
-            role="tab"
-            type="button"
-          >
-            Đơn mua             <span>{ordersQuery.loading ? '…' : orders.length}</span>
-          </button>
+          {isAdmin ? (
+            <button
+              aria-selected={tab === 'orders'}
+              className={tab === 'orders' ? 'receiving-tab active' : 'receiving-tab'}
+              onClick={() => { setTab('orders'); setSearch('') }}
+              role="tab"
+              type="button"
+            >
+              Đơn mua             <span>{ordersQuery.loading ? '…' : orders.length}</span>
+            </button>
+          ) : null}
         </div>
         <div className="table-toolbar">
           <div className="table-toolbar-copy">
@@ -1450,6 +1563,8 @@ function ReceivingPage() {
                   <option value="">Tất cả trạng thái</option>
                   <option value="Draft">Nháp</option>
                   <option value="Checking">Đang kiểm nhận</option>
+                  <option value="PendingApproval">Chờ quản lý duyệt</option>
+                  <option value="Returned">Cần xử lý lại</option>
                   <option value="Accepted">Đã nhập kho</option>
                   <option value="PartiallyAccepted">Nhập một phần</option>
                   <option value="Rejected">Từ chối</option>
@@ -1473,7 +1588,7 @@ function ReceivingPage() {
                   value={receiptWarehouseId}
                 >
                   <option value="">Tất cả kho</option>
-                  {(warehousesQuery.data ?? []).map((warehouse) => (
+                  {scopedWarehouses.map((warehouse) => (
                     <option key={warehouse.warehouseId} value={warehouse.warehouseId}>
                       {warehouse.warehouseCode} — {warehouse.warehouseName}
                     </option>
@@ -1560,7 +1675,7 @@ function ReceivingPage() {
             ordersQuery.reload()
           }}
           orders={orders}
-          warehouses={warehousesQuery.data ?? []}
+          warehouses={activeWarehouses}
         />
       ) : null}
       {selectedReceiptId !== null ? (
@@ -1574,6 +1689,12 @@ function ReceivingPage() {
           <ReceiptDetailDialog
             countries={countriesQuery.data ?? []}
             manufacturers={manufacturersQuery.data ?? []}
+            allowEdit={isAdmin || user.warehouseScopes.some((scope) =>
+              scope.warehouseId === orderQuery.data?.warehouseId && scope.assignmentRole === 'Staff')}
+            allowReview={isAdmin || user.warehouseScopes.some((scope) =>
+              scope.warehouseId === orderQuery.data?.warehouseId && scope.assignmentRole === 'Manager')}
+            allowQualityControl={user.warehouseScopes.some((scope) =>
+              scope.warehouseId === orderQuery.data?.warehouseId && scope.assignmentRole === 'QualityControl')}
             onChanged={() => {
               setNotice(null)
               orderQuery.reload()

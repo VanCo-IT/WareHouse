@@ -1101,6 +1101,2693 @@ namespace CommercialWms.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CommercialWms.Api.Entities.FunctionalPermission", b =>
+                {
+                    b.Property<string>("Code")
+                        .HasMaxLength(120)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<string>("ActionName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("ControllerName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<string>("EndpointActionName")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("ModuleCode")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(80)");
+
+                    b.Property<string>("ModuleName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.HasKey("Code");
+
+                    b.HasIndex("ControllerName", "EndpointActionName")
+                        .IsUnique()
+                        .HasFilter("[IsActive] = 1 AND [ControllerName] IS NOT NULL AND [EndpointActionName] IS NOT NULL");
+
+                    b.HasIndex("ModuleCode", "SortOrder");
+
+                    b.ToTable("FunctionalPermissions", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Code = "dashboard.view",
+                            ActionName = "Xem",
+                            DisplayName = "Tổng quan — Xem",
+                            IsActive = true,
+                            ModuleCode = "dashboard",
+                            ModuleName = "Tổng quan",
+                            SortOrder = 0
+                        },
+                        new
+                        {
+                            Code = "products.view",
+                            ActionName = "Xem",
+                            DisplayName = "Sản phẩm — Xem",
+                            IsActive = true,
+                            ModuleCode = "products",
+                            ModuleName = "Sản phẩm",
+                            SortOrder = 100
+                        },
+                        new
+                        {
+                            Code = "products.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Sản phẩm — Thêm",
+                            IsActive = true,
+                            ModuleCode = "products",
+                            ModuleName = "Sản phẩm",
+                            SortOrder = 101
+                        },
+                        new
+                        {
+                            Code = "products.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Sản phẩm — Sửa",
+                            IsActive = true,
+                            ModuleCode = "products",
+                            ModuleName = "Sản phẩm",
+                            SortOrder = 102
+                        },
+                        new
+                        {
+                            Code = "products.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Sản phẩm — Xóa",
+                            IsActive = true,
+                            ModuleCode = "products",
+                            ModuleName = "Sản phẩm",
+                            SortOrder = 103
+                        },
+                        new
+                        {
+                            Code = "categories.view",
+                            ActionName = "Xem",
+                            DisplayName = "Danh mục — Xem",
+                            IsActive = true,
+                            ModuleCode = "categories",
+                            ModuleName = "Danh mục",
+                            SortOrder = 200
+                        },
+                        new
+                        {
+                            Code = "categories.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Danh mục — Thêm",
+                            IsActive = true,
+                            ModuleCode = "categories",
+                            ModuleName = "Danh mục",
+                            SortOrder = 201
+                        },
+                        new
+                        {
+                            Code = "categories.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Danh mục — Sửa",
+                            IsActive = true,
+                            ModuleCode = "categories",
+                            ModuleName = "Danh mục",
+                            SortOrder = 202
+                        },
+                        new
+                        {
+                            Code = "categories.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Danh mục — Xóa",
+                            IsActive = true,
+                            ModuleCode = "categories",
+                            ModuleName = "Danh mục",
+                            SortOrder = 203
+                        },
+                        new
+                        {
+                            Code = "brands.view",
+                            ActionName = "Xem",
+                            DisplayName = "Thương hiệu — Xem",
+                            IsActive = true,
+                            ModuleCode = "brands",
+                            ModuleName = "Thương hiệu",
+                            SortOrder = 300
+                        },
+                        new
+                        {
+                            Code = "brands.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Thương hiệu — Thêm",
+                            IsActive = true,
+                            ModuleCode = "brands",
+                            ModuleName = "Thương hiệu",
+                            SortOrder = 301
+                        },
+                        new
+                        {
+                            Code = "brands.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Thương hiệu — Sửa",
+                            IsActive = true,
+                            ModuleCode = "brands",
+                            ModuleName = "Thương hiệu",
+                            SortOrder = 302
+                        },
+                        new
+                        {
+                            Code = "brands.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Thương hiệu — Xóa",
+                            IsActive = true,
+                            ModuleCode = "brands",
+                            ModuleName = "Thương hiệu",
+                            SortOrder = 303
+                        },
+                        new
+                        {
+                            Code = "countries.view",
+                            ActionName = "Xem",
+                            DisplayName = "Quốc gia — Xem",
+                            IsActive = true,
+                            ModuleCode = "countries",
+                            ModuleName = "Quốc gia",
+                            SortOrder = 400
+                        },
+                        new
+                        {
+                            Code = "countries.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Quốc gia — Thêm",
+                            IsActive = true,
+                            ModuleCode = "countries",
+                            ModuleName = "Quốc gia",
+                            SortOrder = 401
+                        },
+                        new
+                        {
+                            Code = "countries.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Quốc gia — Sửa",
+                            IsActive = true,
+                            ModuleCode = "countries",
+                            ModuleName = "Quốc gia",
+                            SortOrder = 402
+                        },
+                        new
+                        {
+                            Code = "countries.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Quốc gia — Xóa",
+                            IsActive = true,
+                            ModuleCode = "countries",
+                            ModuleName = "Quốc gia",
+                            SortOrder = 403
+                        },
+                        new
+                        {
+                            Code = "currencies.view",
+                            ActionName = "Xem",
+                            DisplayName = "Tiền tệ — Xem",
+                            IsActive = true,
+                            ModuleCode = "currencies",
+                            ModuleName = "Tiền tệ",
+                            SortOrder = 500
+                        },
+                        new
+                        {
+                            Code = "currencies.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Tiền tệ — Thêm",
+                            IsActive = true,
+                            ModuleCode = "currencies",
+                            ModuleName = "Tiền tệ",
+                            SortOrder = 501
+                        },
+                        new
+                        {
+                            Code = "currencies.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Tiền tệ — Sửa",
+                            IsActive = true,
+                            ModuleCode = "currencies",
+                            ModuleName = "Tiền tệ",
+                            SortOrder = 502
+                        },
+                        new
+                        {
+                            Code = "currencies.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Tiền tệ — Xóa",
+                            IsActive = true,
+                            ModuleCode = "currencies",
+                            ModuleName = "Tiền tệ",
+                            SortOrder = 503
+                        },
+                        new
+                        {
+                            Code = "customers.view",
+                            ActionName = "Xem",
+                            DisplayName = "Khách hàng — Xem",
+                            IsActive = true,
+                            ModuleCode = "customers",
+                            ModuleName = "Khách hàng",
+                            SortOrder = 600
+                        },
+                        new
+                        {
+                            Code = "customers.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Khách hàng — Thêm",
+                            IsActive = true,
+                            ModuleCode = "customers",
+                            ModuleName = "Khách hàng",
+                            SortOrder = 601
+                        },
+                        new
+                        {
+                            Code = "customers.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Khách hàng — Sửa",
+                            IsActive = true,
+                            ModuleCode = "customers",
+                            ModuleName = "Khách hàng",
+                            SortOrder = 602
+                        },
+                        new
+                        {
+                            Code = "customers.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Khách hàng — Xóa",
+                            IsActive = true,
+                            ModuleCode = "customers",
+                            ModuleName = "Khách hàng",
+                            SortOrder = 603
+                        },
+                        new
+                        {
+                            Code = "customer-addresses.view",
+                            ActionName = "Xem",
+                            DisplayName = "Địa chỉ khách hàng — Xem",
+                            IsActive = true,
+                            ModuleCode = "customer-addresses",
+                            ModuleName = "Địa chỉ khách hàng",
+                            SortOrder = 700
+                        },
+                        new
+                        {
+                            Code = "customer-addresses.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Địa chỉ khách hàng — Thêm",
+                            IsActive = true,
+                            ModuleCode = "customer-addresses",
+                            ModuleName = "Địa chỉ khách hàng",
+                            SortOrder = 701
+                        },
+                        new
+                        {
+                            Code = "customer-addresses.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Địa chỉ khách hàng — Sửa",
+                            IsActive = true,
+                            ModuleCode = "customer-addresses",
+                            ModuleName = "Địa chỉ khách hàng",
+                            SortOrder = 702
+                        },
+                        new
+                        {
+                            Code = "customer-addresses.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Địa chỉ khách hàng — Xóa",
+                            IsActive = true,
+                            ModuleCode = "customer-addresses",
+                            ModuleName = "Địa chỉ khách hàng",
+                            SortOrder = 703
+                        },
+                        new
+                        {
+                            Code = "customer-types.view",
+                            ActionName = "Xem",
+                            DisplayName = "Loại khách hàng — Xem",
+                            IsActive = true,
+                            ModuleCode = "customer-types",
+                            ModuleName = "Loại khách hàng",
+                            SortOrder = 800
+                        },
+                        new
+                        {
+                            Code = "customer-types.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Loại khách hàng — Thêm",
+                            IsActive = true,
+                            ModuleCode = "customer-types",
+                            ModuleName = "Loại khách hàng",
+                            SortOrder = 801
+                        },
+                        new
+                        {
+                            Code = "customer-types.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Loại khách hàng — Sửa",
+                            IsActive = true,
+                            ModuleCode = "customer-types",
+                            ModuleName = "Loại khách hàng",
+                            SortOrder = 802
+                        },
+                        new
+                        {
+                            Code = "customer-types.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Loại khách hàng — Xóa",
+                            IsActive = true,
+                            ModuleCode = "customer-types",
+                            ModuleName = "Loại khách hàng",
+                            SortOrder = 803
+                        },
+                        new
+                        {
+                            Code = "suppliers.view",
+                            ActionName = "Xem",
+                            DisplayName = "Nhà cung cấp — Xem",
+                            IsActive = true,
+                            ModuleCode = "suppliers",
+                            ModuleName = "Nhà cung cấp",
+                            SortOrder = 900
+                        },
+                        new
+                        {
+                            Code = "suppliers.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Nhà cung cấp — Thêm",
+                            IsActive = true,
+                            ModuleCode = "suppliers",
+                            ModuleName = "Nhà cung cấp",
+                            SortOrder = 901
+                        },
+                        new
+                        {
+                            Code = "suppliers.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Nhà cung cấp — Sửa",
+                            IsActive = true,
+                            ModuleCode = "suppliers",
+                            ModuleName = "Nhà cung cấp",
+                            SortOrder = 902
+                        },
+                        new
+                        {
+                            Code = "suppliers.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Nhà cung cấp — Xóa",
+                            IsActive = true,
+                            ModuleCode = "suppliers",
+                            ModuleName = "Nhà cung cấp",
+                            SortOrder = 903
+                        },
+                        new
+                        {
+                            Code = "suppliers.update-status",
+                            ActionName = "Đổi trạng thái",
+                            DisplayName = "Nhà cung cấp — Đổi trạng thái",
+                            IsActive = true,
+                            ModuleCode = "suppliers",
+                            ModuleName = "Nhà cung cấp",
+                            SortOrder = 904
+                        },
+                        new
+                        {
+                            Code = "suppliers.add-product",
+                            ActionName = "Thêm sản phẩm",
+                            DisplayName = "Nhà cung cấp — Thêm sản phẩm",
+                            IsActive = true,
+                            ModuleCode = "suppliers",
+                            ModuleName = "Nhà cung cấp",
+                            SortOrder = 905
+                        },
+                        new
+                        {
+                            Code = "suppliers.remove-product",
+                            ActionName = "Gỡ sản phẩm",
+                            DisplayName = "Nhà cung cấp — Gỡ sản phẩm",
+                            IsActive = true,
+                            ModuleCode = "suppliers",
+                            ModuleName = "Nhà cung cấp",
+                            SortOrder = 906
+                        },
+                        new
+                        {
+                            Code = "supplier-contacts.view",
+                            ActionName = "Xem",
+                            DisplayName = "Liên hệ nhà cung cấp — Xem",
+                            IsActive = true,
+                            ModuleCode = "supplier-contacts",
+                            ModuleName = "Liên hệ nhà cung cấp",
+                            SortOrder = 1000
+                        },
+                        new
+                        {
+                            Code = "supplier-contacts.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Liên hệ nhà cung cấp — Thêm",
+                            IsActive = true,
+                            ModuleCode = "supplier-contacts",
+                            ModuleName = "Liên hệ nhà cung cấp",
+                            SortOrder = 1001
+                        },
+                        new
+                        {
+                            Code = "supplier-contacts.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Liên hệ nhà cung cấp — Sửa",
+                            IsActive = true,
+                            ModuleCode = "supplier-contacts",
+                            ModuleName = "Liên hệ nhà cung cấp",
+                            SortOrder = 1002
+                        },
+                        new
+                        {
+                            Code = "supplier-contacts.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Liên hệ nhà cung cấp — Xóa",
+                            IsActive = true,
+                            ModuleCode = "supplier-contacts",
+                            ModuleName = "Liên hệ nhà cung cấp",
+                            SortOrder = 1003
+                        },
+                        new
+                        {
+                            Code = "manufacturers.view",
+                            ActionName = "Xem",
+                            DisplayName = "Nhà sản xuất — Xem",
+                            IsActive = true,
+                            ModuleCode = "manufacturers",
+                            ModuleName = "Nhà sản xuất",
+                            SortOrder = 1100
+                        },
+                        new
+                        {
+                            Code = "manufacturers.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Nhà sản xuất — Thêm",
+                            IsActive = true,
+                            ModuleCode = "manufacturers",
+                            ModuleName = "Nhà sản xuất",
+                            SortOrder = 1101
+                        },
+                        new
+                        {
+                            Code = "manufacturers.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Nhà sản xuất — Sửa",
+                            IsActive = true,
+                            ModuleCode = "manufacturers",
+                            ModuleName = "Nhà sản xuất",
+                            SortOrder = 1102
+                        },
+                        new
+                        {
+                            Code = "manufacturers.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Nhà sản xuất — Xóa",
+                            IsActive = true,
+                            ModuleCode = "manufacturers",
+                            ModuleName = "Nhà sản xuất",
+                            SortOrder = 1103
+                        },
+                        new
+                        {
+                            Code = "units.view",
+                            ActionName = "Xem",
+                            DisplayName = "Đơn vị tính — Xem",
+                            IsActive = true,
+                            ModuleCode = "units",
+                            ModuleName = "Đơn vị tính",
+                            SortOrder = 1200
+                        },
+                        new
+                        {
+                            Code = "units.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Đơn vị tính — Thêm",
+                            IsActive = true,
+                            ModuleCode = "units",
+                            ModuleName = "Đơn vị tính",
+                            SortOrder = 1201
+                        },
+                        new
+                        {
+                            Code = "units.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Đơn vị tính — Sửa",
+                            IsActive = true,
+                            ModuleCode = "units",
+                            ModuleName = "Đơn vị tính",
+                            SortOrder = 1202
+                        },
+                        new
+                        {
+                            Code = "units.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Đơn vị tính — Xóa",
+                            IsActive = true,
+                            ModuleCode = "units",
+                            ModuleName = "Đơn vị tính",
+                            SortOrder = 1203
+                        },
+                        new
+                        {
+                            Code = "warehouses.view",
+                            ActionName = "Xem",
+                            DisplayName = "Kho — Xem",
+                            IsActive = true,
+                            ModuleCode = "warehouses",
+                            ModuleName = "Kho",
+                            SortOrder = 1300
+                        },
+                        new
+                        {
+                            Code = "warehouses.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Kho — Thêm",
+                            IsActive = true,
+                            ModuleCode = "warehouses",
+                            ModuleName = "Kho",
+                            SortOrder = 1301
+                        },
+                        new
+                        {
+                            Code = "warehouses.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Kho — Sửa",
+                            IsActive = true,
+                            ModuleCode = "warehouses",
+                            ModuleName = "Kho",
+                            SortOrder = 1302
+                        },
+                        new
+                        {
+                            Code = "warehouses.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Kho — Xóa",
+                            IsActive = true,
+                            ModuleCode = "warehouses",
+                            ModuleName = "Kho",
+                            SortOrder = 1303
+                        },
+                        new
+                        {
+                            Code = "warehouses.update-hierarchy",
+                            ActionName = "Thay đổi phân cấp kho",
+                            DisplayName = "Kho — Thay đổi phân cấp kho",
+                            IsActive = true,
+                            ModuleCode = "warehouses",
+                            ModuleName = "Kho",
+                            SortOrder = 1304
+                        },
+                        new
+                        {
+                            Code = "warehouses.assign",
+                            ActionName = "Phân công",
+                            DisplayName = "Kho — Phân công",
+                            IsActive = true,
+                            ModuleCode = "warehouses",
+                            ModuleName = "Kho",
+                            SortOrder = 1305
+                        },
+                        new
+                        {
+                            Code = "warehouses.unassign",
+                            ActionName = "Kết thúc phân công",
+                            DisplayName = "Kho — Kết thúc phân công",
+                            IsActive = true,
+                            ModuleCode = "warehouses",
+                            ModuleName = "Kho",
+                            SortOrder = 1306
+                        },
+                        new
+                        {
+                            Code = "warehouse-zones.view",
+                            ActionName = "Xem",
+                            DisplayName = "Khu vực kho — Xem",
+                            IsActive = true,
+                            ModuleCode = "warehouse-zones",
+                            ModuleName = "Khu vực kho",
+                            SortOrder = 1400
+                        },
+                        new
+                        {
+                            Code = "warehouse-zones.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Khu vực kho — Thêm",
+                            IsActive = true,
+                            ModuleCode = "warehouse-zones",
+                            ModuleName = "Khu vực kho",
+                            SortOrder = 1401
+                        },
+                        new
+                        {
+                            Code = "warehouse-zones.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Khu vực kho — Sửa",
+                            IsActive = true,
+                            ModuleCode = "warehouse-zones",
+                            ModuleName = "Khu vực kho",
+                            SortOrder = 1402
+                        },
+                        new
+                        {
+                            Code = "warehouse-zones.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Khu vực kho — Xóa",
+                            IsActive = true,
+                            ModuleCode = "warehouse-zones",
+                            ModuleName = "Khu vực kho",
+                            SortOrder = 1403
+                        },
+                        new
+                        {
+                            Code = "warehouse-aisles.view",
+                            ActionName = "Xem",
+                            DisplayName = "Lối đi kho — Xem",
+                            IsActive = true,
+                            ModuleCode = "warehouse-aisles",
+                            ModuleName = "Lối đi kho",
+                            SortOrder = 1500
+                        },
+                        new
+                        {
+                            Code = "warehouse-aisles.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Lối đi kho — Thêm",
+                            IsActive = true,
+                            ModuleCode = "warehouse-aisles",
+                            ModuleName = "Lối đi kho",
+                            SortOrder = 1501
+                        },
+                        new
+                        {
+                            Code = "warehouse-aisles.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Lối đi kho — Sửa",
+                            IsActive = true,
+                            ModuleCode = "warehouse-aisles",
+                            ModuleName = "Lối đi kho",
+                            SortOrder = 1502
+                        },
+                        new
+                        {
+                            Code = "warehouse-aisles.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Lối đi kho — Xóa",
+                            IsActive = true,
+                            ModuleCode = "warehouse-aisles",
+                            ModuleName = "Lối đi kho",
+                            SortOrder = 1503
+                        },
+                        new
+                        {
+                            Code = "warehouse-racks.view",
+                            ActionName = "Xem",
+                            DisplayName = "Kệ kho — Xem",
+                            IsActive = true,
+                            ModuleCode = "warehouse-racks",
+                            ModuleName = "Kệ kho",
+                            SortOrder = 1600
+                        },
+                        new
+                        {
+                            Code = "warehouse-racks.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Kệ kho — Thêm",
+                            IsActive = true,
+                            ModuleCode = "warehouse-racks",
+                            ModuleName = "Kệ kho",
+                            SortOrder = 1601
+                        },
+                        new
+                        {
+                            Code = "warehouse-racks.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Kệ kho — Sửa",
+                            IsActive = true,
+                            ModuleCode = "warehouse-racks",
+                            ModuleName = "Kệ kho",
+                            SortOrder = 1602
+                        },
+                        new
+                        {
+                            Code = "warehouse-racks.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Kệ kho — Xóa",
+                            IsActive = true,
+                            ModuleCode = "warehouse-racks",
+                            ModuleName = "Kệ kho",
+                            SortOrder = 1603
+                        },
+                        new
+                        {
+                            Code = "warehouse-shelves.view",
+                            ActionName = "Xem",
+                            DisplayName = "Tầng kệ kho — Xem",
+                            IsActive = true,
+                            ModuleCode = "warehouse-shelves",
+                            ModuleName = "Tầng kệ kho",
+                            SortOrder = 1700
+                        },
+                        new
+                        {
+                            Code = "warehouse-shelves.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Tầng kệ kho — Thêm",
+                            IsActive = true,
+                            ModuleCode = "warehouse-shelves",
+                            ModuleName = "Tầng kệ kho",
+                            SortOrder = 1701
+                        },
+                        new
+                        {
+                            Code = "warehouse-shelves.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Tầng kệ kho — Sửa",
+                            IsActive = true,
+                            ModuleCode = "warehouse-shelves",
+                            ModuleName = "Tầng kệ kho",
+                            SortOrder = 1702
+                        },
+                        new
+                        {
+                            Code = "warehouse-shelves.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Tầng kệ kho — Xóa",
+                            IsActive = true,
+                            ModuleCode = "warehouse-shelves",
+                            ModuleName = "Tầng kệ kho",
+                            SortOrder = 1703
+                        },
+                        new
+                        {
+                            Code = "warehouse-bins.view",
+                            ActionName = "Xem",
+                            DisplayName = "Ô chứa kho — Xem",
+                            IsActive = true,
+                            ModuleCode = "warehouse-bins",
+                            ModuleName = "Ô chứa kho",
+                            SortOrder = 1800
+                        },
+                        new
+                        {
+                            Code = "warehouse-bins.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Ô chứa kho — Thêm",
+                            IsActive = true,
+                            ModuleCode = "warehouse-bins",
+                            ModuleName = "Ô chứa kho",
+                            SortOrder = 1801
+                        },
+                        new
+                        {
+                            Code = "warehouse-bins.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Ô chứa kho — Sửa",
+                            IsActive = true,
+                            ModuleCode = "warehouse-bins",
+                            ModuleName = "Ô chứa kho",
+                            SortOrder = 1802
+                        },
+                        new
+                        {
+                            Code = "warehouse-bins.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Ô chứa kho — Xóa",
+                            IsActive = true,
+                            ModuleCode = "warehouse-bins",
+                            ModuleName = "Ô chứa kho",
+                            SortOrder = 1803
+                        },
+                        new
+                        {
+                            Code = "employees.view",
+                            ActionName = "Xem",
+                            DisplayName = "Nhân viên — Xem",
+                            IsActive = true,
+                            ModuleCode = "employees",
+                            ModuleName = "Nhân viên",
+                            SortOrder = 1900
+                        },
+                        new
+                        {
+                            Code = "employees.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Nhân viên — Thêm",
+                            IsActive = true,
+                            ModuleCode = "employees",
+                            ModuleName = "Nhân viên",
+                            SortOrder = 1901
+                        },
+                        new
+                        {
+                            Code = "employees.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Nhân viên — Sửa",
+                            IsActive = true,
+                            ModuleCode = "employees",
+                            ModuleName = "Nhân viên",
+                            SortOrder = 1902
+                        },
+                        new
+                        {
+                            Code = "employees.delete",
+                            ActionName = "Xóa",
+                            DisplayName = "Nhân viên — Xóa",
+                            IsActive = true,
+                            ModuleCode = "employees",
+                            ModuleName = "Nhân viên",
+                            SortOrder = 1903
+                        },
+                        new
+                        {
+                            Code = "employees.deactivate",
+                            ActionName = "Vô hiệu hóa",
+                            DisplayName = "Nhân viên — Vô hiệu hóa",
+                            IsActive = true,
+                            ModuleCode = "employees",
+                            ModuleName = "Nhân viên",
+                            SortOrder = 1904
+                        },
+                        new
+                        {
+                            Code = "inventory.view",
+                            ActionName = "Xem",
+                            DisplayName = "Tồn kho — Xem",
+                            IsActive = true,
+                            ModuleCode = "inventory",
+                            ModuleName = "Tồn kho",
+                            SortOrder = 2000
+                        },
+                        new
+                        {
+                            Code = "inventory.create-adjustment",
+                            ActionName = "Điều chỉnh tồn",
+                            DisplayName = "Tồn kho — Điều chỉnh tồn",
+                            IsActive = true,
+                            ModuleCode = "inventory",
+                            ModuleName = "Tồn kho",
+                            SortOrder = 2001
+                        },
+                        new
+                        {
+                            Code = "inventory.create-transfer",
+                            ActionName = "Tạo điều chuyển",
+                            DisplayName = "Tồn kho — Tạo điều chuyển",
+                            IsActive = true,
+                            ModuleCode = "inventory",
+                            ModuleName = "Tồn kho",
+                            SortOrder = 2002
+                        },
+                        new
+                        {
+                            Code = "receiving.view",
+                            ActionName = "Xem",
+                            DisplayName = "Nhập hàng — Xem",
+                            IsActive = true,
+                            ModuleCode = "receiving",
+                            ModuleName = "Nhập hàng",
+                            SortOrder = 2100
+                        },
+                        new
+                        {
+                            Code = "receiving.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Nhập hàng — Thêm",
+                            IsActive = true,
+                            ModuleCode = "receiving",
+                            ModuleName = "Nhập hàng",
+                            SortOrder = 2101
+                        },
+                        new
+                        {
+                            Code = "receiving.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Nhập hàng — Sửa",
+                            IsActive = true,
+                            ModuleCode = "receiving",
+                            ModuleName = "Nhập hàng",
+                            SortOrder = 2102
+                        },
+                        new
+                        {
+                            Code = "receiving.submit",
+                            ActionName = "Gửi duyệt",
+                            DisplayName = "Nhập hàng — Gửi duyệt",
+                            IsActive = true,
+                            ModuleCode = "receiving",
+                            ModuleName = "Nhập hàng",
+                            SortOrder = 2103
+                        },
+                        new
+                        {
+                            Code = "receiving.approve",
+                            ActionName = "Phê duyệt",
+                            DisplayName = "Nhập hàng — Phê duyệt",
+                            IsActive = true,
+                            ModuleCode = "receiving",
+                            ModuleName = "Nhập hàng",
+                            SortOrder = 2104
+                        },
+                        new
+                        {
+                            Code = "receiving.reject",
+                            ActionName = "Từ chối",
+                            DisplayName = "Nhập hàng — Từ chối",
+                            IsActive = true,
+                            ModuleCode = "receiving",
+                            ModuleName = "Nhập hàng",
+                            SortOrder = 2105
+                        },
+                        new
+                        {
+                            Code = "receiving.confirm",
+                            ActionName = "Xác nhận",
+                            DisplayName = "Nhập hàng — Xác nhận",
+                            IsActive = true,
+                            ModuleCode = "receiving",
+                            ModuleName = "Nhập hàng",
+                            SortOrder = 2106
+                        },
+                        new
+                        {
+                            Code = "receiving.cancel",
+                            ActionName = "Hủy",
+                            DisplayName = "Nhập hàng — Hủy",
+                            IsActive = true,
+                            ModuleCode = "receiving",
+                            ModuleName = "Nhập hàng",
+                            SortOrder = 2107
+                        },
+                        new
+                        {
+                            Code = "receiving.check-in",
+                            ActionName = "Kiểm nhận",
+                            DisplayName = "Nhập hàng — Kiểm nhận",
+                            IsActive = true,
+                            ModuleCode = "receiving",
+                            ModuleName = "Nhập hàng",
+                            SortOrder = 2108
+                        },
+                        new
+                        {
+                            Code = "receiving.quality-inspection",
+                            ActionName = "Kiểm tra chất lượng",
+                            DisplayName = "Nhập hàng — Kiểm tra chất lượng",
+                            IsActive = true,
+                            ModuleCode = "receiving",
+                            ModuleName = "Nhập hàng",
+                            SortOrder = 2109
+                        },
+                        new
+                        {
+                            Code = "outbound.view",
+                            ActionName = "Xem",
+                            DisplayName = "Xuất hàng — Xem",
+                            IsActive = true,
+                            ModuleCode = "outbound",
+                            ModuleName = "Xuất hàng",
+                            SortOrder = 2200
+                        },
+                        new
+                        {
+                            Code = "outbound.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Xuất hàng — Thêm",
+                            IsActive = true,
+                            ModuleCode = "outbound",
+                            ModuleName = "Xuất hàng",
+                            SortOrder = 2201
+                        },
+                        new
+                        {
+                            Code = "outbound.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Xuất hàng — Sửa",
+                            IsActive = true,
+                            ModuleCode = "outbound",
+                            ModuleName = "Xuất hàng",
+                            SortOrder = 2202
+                        },
+                        new
+                        {
+                            Code = "outbound.approve",
+                            ActionName = "Phê duyệt",
+                            DisplayName = "Xuất hàng — Phê duyệt",
+                            IsActive = true,
+                            ModuleCode = "outbound",
+                            ModuleName = "Xuất hàng",
+                            SortOrder = 2203
+                        },
+                        new
+                        {
+                            Code = "outbound.confirm",
+                            ActionName = "Xác nhận",
+                            DisplayName = "Xuất hàng — Xác nhận",
+                            IsActive = true,
+                            ModuleCode = "outbound",
+                            ModuleName = "Xuất hàng",
+                            SortOrder = 2204
+                        },
+                        new
+                        {
+                            Code = "outbound.cancel",
+                            ActionName = "Hủy",
+                            DisplayName = "Xuất hàng — Hủy",
+                            IsActive = true,
+                            ModuleCode = "outbound",
+                            ModuleName = "Xuất hàng",
+                            SortOrder = 2205
+                        },
+                        new
+                        {
+                            Code = "outbound.prepare",
+                            ActionName = "Soạn hàng",
+                            DisplayName = "Xuất hàng — Soạn hàng",
+                            IsActive = true,
+                            ModuleCode = "outbound",
+                            ModuleName = "Xuất hàng",
+                            SortOrder = 2206
+                        },
+                        new
+                        {
+                            Code = "outbound.quality-inspection",
+                            ActionName = "Kiểm tra chất lượng",
+                            DisplayName = "Xuất hàng — Kiểm tra chất lượng",
+                            IsActive = true,
+                            ModuleCode = "outbound",
+                            ModuleName = "Xuất hàng",
+                            SortOrder = 2207
+                        },
+                        new
+                        {
+                            Code = "outbound.ship",
+                            ActionName = "Xuất hàng",
+                            DisplayName = "Xuất hàng — Xuất hàng",
+                            IsActive = true,
+                            ModuleCode = "outbound",
+                            ModuleName = "Xuất hàng",
+                            SortOrder = 2208
+                        },
+                        new
+                        {
+                            Code = "outbound.delivered",
+                            ActionName = "Xác nhận giao hàng",
+                            DisplayName = "Xuất hàng — Xác nhận giao hàng",
+                            IsActive = true,
+                            ModuleCode = "outbound",
+                            ModuleName = "Xuất hàng",
+                            SortOrder = 2209
+                        },
+                        new
+                        {
+                            Code = "requests.view",
+                            ActionName = "Xem",
+                            DisplayName = "Yêu cầu kho — Xem",
+                            IsActive = true,
+                            ModuleCode = "requests",
+                            ModuleName = "Yêu cầu kho",
+                            SortOrder = 2300
+                        },
+                        new
+                        {
+                            Code = "requests.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Yêu cầu kho — Thêm",
+                            IsActive = true,
+                            ModuleCode = "requests",
+                            ModuleName = "Yêu cầu kho",
+                            SortOrder = 2301
+                        },
+                        new
+                        {
+                            Code = "requests.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Yêu cầu kho — Sửa",
+                            IsActive = true,
+                            ModuleCode = "requests",
+                            ModuleName = "Yêu cầu kho",
+                            SortOrder = 2302
+                        },
+                        new
+                        {
+                            Code = "requests.submit",
+                            ActionName = "Gửi duyệt",
+                            DisplayName = "Yêu cầu kho — Gửi duyệt",
+                            IsActive = true,
+                            ModuleCode = "requests",
+                            ModuleName = "Yêu cầu kho",
+                            SortOrder = 2303
+                        },
+                        new
+                        {
+                            Code = "requests.approve",
+                            ActionName = "Phê duyệt",
+                            DisplayName = "Yêu cầu kho — Phê duyệt",
+                            IsActive = true,
+                            ModuleCode = "requests",
+                            ModuleName = "Yêu cầu kho",
+                            SortOrder = 2304
+                        },
+                        new
+                        {
+                            Code = "requests.reject",
+                            ActionName = "Từ chối",
+                            DisplayName = "Yêu cầu kho — Từ chối",
+                            IsActive = true,
+                            ModuleCode = "requests",
+                            ModuleName = "Yêu cầu kho",
+                            SortOrder = 2305
+                        },
+                        new
+                        {
+                            Code = "requests.transfer-response",
+                            ActionName = "Phản hồi điều chuyển",
+                            DisplayName = "Yêu cầu kho — Phản hồi điều chuyển",
+                            IsActive = true,
+                            ModuleCode = "requests",
+                            ModuleName = "Yêu cầu kho",
+                            SortOrder = 2306
+                        },
+                        new
+                        {
+                            Code = "requests.change-source",
+                            ActionName = "Đổi kho nguồn",
+                            DisplayName = "Yêu cầu kho — Đổi kho nguồn",
+                            IsActive = true,
+                            ModuleCode = "requests",
+                            ModuleName = "Yêu cầu kho",
+                            SortOrder = 2307
+                        },
+                        new
+                        {
+                            Code = "requests.create-transfer",
+                            ActionName = "Tạo điều chuyển",
+                            DisplayName = "Yêu cầu kho — Tạo điều chuyển",
+                            IsActive = true,
+                            ModuleCode = "requests",
+                            ModuleName = "Yêu cầu kho",
+                            SortOrder = 2308
+                        },
+                        new
+                        {
+                            Code = "requests.ship",
+                            ActionName = "Xuất hàng",
+                            DisplayName = "Yêu cầu kho — Xuất hàng",
+                            IsActive = true,
+                            ModuleCode = "requests",
+                            ModuleName = "Yêu cầu kho",
+                            SortOrder = 2309
+                        },
+                        new
+                        {
+                            Code = "requests.receive",
+                            ActionName = "Nhận điều chuyển",
+                            DisplayName = "Yêu cầu kho — Nhận điều chuyển",
+                            IsActive = true,
+                            ModuleCode = "requests",
+                            ModuleName = "Yêu cầu kho",
+                            SortOrder = 2310
+                        },
+                        new
+                        {
+                            Code = "requests.quality",
+                            ActionName = "Ghi nhận kiểm tra chất lượng",
+                            DisplayName = "Yêu cầu kho — Ghi nhận kiểm tra chất lượng",
+                            IsActive = true,
+                            ModuleCode = "requests",
+                            ModuleName = "Yêu cầu kho",
+                            SortOrder = 2311
+                        },
+                        new
+                        {
+                            Code = "requests.start",
+                            ActionName = "Bắt đầu xử lý",
+                            DisplayName = "Yêu cầu kho — Bắt đầu xử lý",
+                            IsActive = true,
+                            ModuleCode = "requests",
+                            ModuleName = "Yêu cầu kho",
+                            SortOrder = 2312
+                        },
+                        new
+                        {
+                            Code = "requests.cancel",
+                            ActionName = "Hủy",
+                            DisplayName = "Yêu cầu kho — Hủy",
+                            IsActive = true,
+                            ModuleCode = "requests",
+                            ModuleName = "Yêu cầu kho",
+                            SortOrder = 2313
+                        },
+                        new
+                        {
+                            Code = "external-dispatches.view",
+                            ActionName = "Xem",
+                            DisplayName = "Xuất hàng ngoài — Xem",
+                            IsActive = true,
+                            ModuleCode = "external-dispatches",
+                            ModuleName = "Xuất hàng ngoài",
+                            SortOrder = 2400
+                        },
+                        new
+                        {
+                            Code = "external-dispatches.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Xuất hàng ngoài — Thêm",
+                            IsActive = true,
+                            ModuleCode = "external-dispatches",
+                            ModuleName = "Xuất hàng ngoài",
+                            SortOrder = 2401
+                        },
+                        new
+                        {
+                            Code = "external-dispatches.approve",
+                            ActionName = "Phê duyệt",
+                            DisplayName = "Xuất hàng ngoài — Phê duyệt",
+                            IsActive = true,
+                            ModuleCode = "external-dispatches",
+                            ModuleName = "Xuất hàng ngoài",
+                            SortOrder = 2402
+                        },
+                        new
+                        {
+                            Code = "external-dispatches.pick",
+                            ActionName = "Bắt đầu lấy hàng",
+                            DisplayName = "Xuất hàng ngoài — Bắt đầu lấy hàng",
+                            IsActive = true,
+                            ModuleCode = "external-dispatches",
+                            ModuleName = "Xuất hàng ngoài",
+                            SortOrder = 2403
+                        },
+                        new
+                        {
+                            Code = "external-dispatches.quality-inspection",
+                            ActionName = "Kiểm tra chất lượng",
+                            DisplayName = "Xuất hàng ngoài — Kiểm tra chất lượng",
+                            IsActive = true,
+                            ModuleCode = "external-dispatches",
+                            ModuleName = "Xuất hàng ngoài",
+                            SortOrder = 2404
+                        },
+                        new
+                        {
+                            Code = "external-dispatches.ship",
+                            ActionName = "Xuất hàng",
+                            DisplayName = "Xuất hàng ngoài — Xuất hàng",
+                            IsActive = true,
+                            ModuleCode = "external-dispatches",
+                            ModuleName = "Xuất hàng ngoài",
+                            SortOrder = 2405
+                        },
+                        new
+                        {
+                            Code = "external-dispatches.delivered",
+                            ActionName = "Xác nhận giao hàng",
+                            DisplayName = "Xuất hàng ngoài — Xác nhận giao hàng",
+                            IsActive = true,
+                            ModuleCode = "external-dispatches",
+                            ModuleName = "Xuất hàng ngoài",
+                            SortOrder = 2406
+                        },
+                        new
+                        {
+                            Code = "external-dispatches.cancel",
+                            ActionName = "Hủy",
+                            DisplayName = "Xuất hàng ngoài — Hủy",
+                            IsActive = true,
+                            ModuleCode = "external-dispatches",
+                            ModuleName = "Xuất hàng ngoài",
+                            SortOrder = 2407
+                        },
+                        new
+                        {
+                            Code = "reports.view",
+                            ActionName = "Xem",
+                            DisplayName = "Báo cáo — Xem",
+                            IsActive = true,
+                            ModuleCode = "reports",
+                            ModuleName = "Báo cáo",
+                            SortOrder = 2500
+                        },
+                        new
+                        {
+                            Code = "reports.export",
+                            ActionName = "Xuất",
+                            DisplayName = "Báo cáo — Xuất",
+                            IsActive = true,
+                            ModuleCode = "reports",
+                            ModuleName = "Báo cáo",
+                            SortOrder = 2501
+                        },
+                        new
+                        {
+                            Code = "notifications.view",
+                            ActionName = "Xem",
+                            DisplayName = "Thông báo — Xem",
+                            IsActive = true,
+                            ModuleCode = "notifications",
+                            ModuleName = "Thông báo",
+                            SortOrder = 2600
+                        },
+                        new
+                        {
+                            Code = "notifications.mark-read",
+                            ActionName = "Đánh dấu đã đọc",
+                            DisplayName = "Thông báo — Đánh dấu đã đọc",
+                            IsActive = true,
+                            ModuleCode = "notifications",
+                            ModuleName = "Thông báo",
+                            SortOrder = 2601
+                        },
+                        new
+                        {
+                            Code = "notifications.mark-all-read",
+                            ActionName = "Đánh dấu tất cả đã đọc",
+                            DisplayName = "Thông báo — Đánh dấu tất cả đã đọc",
+                            IsActive = true,
+                            ModuleCode = "notifications",
+                            ModuleName = "Thông báo",
+                            SortOrder = 2602
+                        },
+                        new
+                        {
+                            Code = "admin-users.view",
+                            ActionName = "Xem",
+                            DisplayName = "Quản lý tài khoản — Xem",
+                            IsActive = true,
+                            ModuleCode = "admin-users",
+                            ModuleName = "Quản lý tài khoản",
+                            SortOrder = 2700
+                        },
+                        new
+                        {
+                            Code = "admin-users.create",
+                            ActionName = "Thêm",
+                            DisplayName = "Quản lý tài khoản — Thêm",
+                            IsActive = true,
+                            ModuleCode = "admin-users",
+                            ModuleName = "Quản lý tài khoản",
+                            SortOrder = 2701
+                        },
+                        new
+                        {
+                            Code = "admin-users.update",
+                            ActionName = "Sửa",
+                            DisplayName = "Quản lý tài khoản — Sửa",
+                            IsActive = true,
+                            ModuleCode = "admin-users",
+                            ModuleName = "Quản lý tài khoản",
+                            SortOrder = 2702
+                        },
+                        new
+                        {
+                            Code = "admin-users.roles",
+                            ActionName = "Quản lý system role",
+                            DisplayName = "Quản lý tài khoản — Quản lý system role",
+                            IsActive = true,
+                            ModuleCode = "admin-users",
+                            ModuleName = "Quản lý tài khoản",
+                            SortOrder = 2703
+                        },
+                        new
+                        {
+                            Code = "admin-warehouses.view",
+                            ActionName = "Xem",
+                            DisplayName = "Quản trị phân công kho — Xem",
+                            IsActive = true,
+                            ModuleCode = "admin-warehouses",
+                            ModuleName = "Quản trị phân công kho",
+                            SortOrder = 2800
+                        },
+                        new
+                        {
+                            Code = "admin-warehouses.update-hierarchy",
+                            ActionName = "Thay đổi phân cấp kho",
+                            DisplayName = "Quản trị phân công kho — Thay đổi phân cấp kho",
+                            IsActive = true,
+                            ModuleCode = "admin-warehouses",
+                            ModuleName = "Quản trị phân công kho",
+                            SortOrder = 2801
+                        },
+                        new
+                        {
+                            Code = "admin-warehouses.assign",
+                            ActionName = "Phân công",
+                            DisplayName = "Quản trị phân công kho — Phân công",
+                            IsActive = true,
+                            ModuleCode = "admin-warehouses",
+                            ModuleName = "Quản trị phân công kho",
+                            SortOrder = 2802
+                        },
+                        new
+                        {
+                            Code = "admin-warehouses.unassign",
+                            ActionName = "Kết thúc phân công",
+                            DisplayName = "Quản trị phân công kho — Kết thúc phân công",
+                            IsActive = true,
+                            ModuleCode = "admin-warehouses",
+                            ModuleName = "Quản trị phân công kho",
+                            SortOrder = 2803
+                        },
+                        new
+                        {
+                            Code = "admin-audit-logs.view",
+                            ActionName = "Xem",
+                            DisplayName = "Nhật ký kiểm toán — Xem",
+                            IsActive = true,
+                            ModuleCode = "admin-audit-logs",
+                            ModuleName = "Nhật ký kiểm toán",
+                            SortOrder = 2900
+                        });
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.FunctionalPermissionRoleGrant", b =>
+                {
+                    b.Property<string>("RoleType")
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("RoleName")
+                        .HasMaxLength(80)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(80)");
+
+                    b.Property<string>("PermissionCode")
+                        .HasMaxLength(120)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<bool>("IsGranted")
+                        .HasColumnType("bit");
+
+                    b.HasKey("RoleType", "RoleName", "PermissionCode");
+
+                    b.ToTable("FunctionalPermissionRoleGrants", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Accounting",
+                            PermissionCode = "customer-addresses.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Accounting",
+                            PermissionCode = "customer-types.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Accounting",
+                            PermissionCode = "customers.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Accounting",
+                            PermissionCode = "dashboard.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Accounting",
+                            PermissionCode = "outbound.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Accounting",
+                            PermissionCode = "products.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Accounting",
+                            PermissionCode = "reports.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Accounting",
+                            PermissionCode = "suppliers.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "brands.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "categories.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "countries.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "currencies.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "customer-addresses.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "customer-types.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "customers.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "dashboard.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "employees.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "external-dispatches.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "inventory.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "manufacturers.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "notifications.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "outbound.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "products.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "receiving.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "reports.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "requests.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "supplier-contacts.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "suppliers.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "units.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "warehouse-aisles.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "warehouse-bins.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "warehouse-racks.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "warehouse-shelves.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "warehouse-zones.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "Admin",
+                            PermissionCode = "warehouses.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "AreaManager",
+                            PermissionCode = "dashboard.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "AreaManager",
+                            PermissionCode = "external-dispatches.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "AreaManager",
+                            PermissionCode = "inventory.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "AreaManager",
+                            PermissionCode = "outbound.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "AreaManager",
+                            PermissionCode = "products.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "AreaManager",
+                            PermissionCode = "receiving.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "AreaManager",
+                            PermissionCode = "reports.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "AreaManager",
+                            PermissionCode = "requests.approve",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "AreaManager",
+                            PermissionCode = "requests.change-source",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "AreaManager",
+                            PermissionCode = "requests.reject",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "AreaManager",
+                            PermissionCode = "requests.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "AreaManager",
+                            PermissionCode = "warehouses.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "VanCoTester",
+                            PermissionCode = "outbound.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "VanCoTester",
+                            PermissionCode = "products.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "System",
+                            RoleName = "VanCoTester",
+                            PermissionCode = "receiving.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "brands.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "categories.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "countries.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "currencies.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "customer-addresses.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "customer-types.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "customers.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "dashboard.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "external-dispatches.approve",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "external-dispatches.cancel",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "external-dispatches.create",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "external-dispatches.delivered",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "external-dispatches.pick",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "external-dispatches.ship",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "external-dispatches.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "inventory.create-adjustment",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "inventory.create-transfer",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "inventory.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "manufacturers.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "notifications.mark-all-read",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "notifications.mark-read",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "notifications.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "outbound.approve",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "outbound.cancel",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "outbound.confirm",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "outbound.create",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "outbound.delivered",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "outbound.prepare",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "outbound.quality-inspection",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "outbound.ship",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "outbound.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "products.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "receiving.approve",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "receiving.cancel",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "receiving.check-in",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "receiving.confirm",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "receiving.create",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "receiving.quality-inspection",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "receiving.reject",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "receiving.submit",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "receiving.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "reports.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "requests.approve",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "requests.cancel",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "requests.change-source",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "requests.create",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "requests.create-transfer",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "requests.quality",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "requests.receive",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "requests.reject",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "requests.ship",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "requests.start",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "requests.submit",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "requests.transfer-response",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "requests.update",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "requests.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "supplier-contacts.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "suppliers.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "units.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Manager",
+                            PermissionCode = "warehouses.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "QualityControl",
+                            PermissionCode = "dashboard.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "QualityControl",
+                            PermissionCode = "external-dispatches.quality-inspection",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "QualityControl",
+                            PermissionCode = "external-dispatches.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "QualityControl",
+                            PermissionCode = "inventory.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "QualityControl",
+                            PermissionCode = "outbound.quality-inspection",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "QualityControl",
+                            PermissionCode = "outbound.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "QualityControl",
+                            PermissionCode = "products.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "QualityControl",
+                            PermissionCode = "receiving.quality-inspection",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "QualityControl",
+                            PermissionCode = "receiving.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "QualityControl",
+                            PermissionCode = "warehouses.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "brands.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "categories.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "countries.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "currencies.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "customer-addresses.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "customer-types.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "customers.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "dashboard.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "external-dispatches.create",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "external-dispatches.delivered",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "external-dispatches.pick",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "external-dispatches.ship",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "external-dispatches.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "inventory.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "manufacturers.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "notifications.mark-all-read",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "notifications.mark-read",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "notifications.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "outbound.confirm",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "outbound.create",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "outbound.delivered",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "outbound.prepare",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "outbound.ship",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "outbound.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "products.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "receiving.check-in",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "receiving.create",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "receiving.submit",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "receiving.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "reports.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "requests.cancel",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "requests.create",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "requests.create-transfer",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "requests.quality",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "requests.receive",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "requests.ship",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "requests.start",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "requests.submit",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "requests.transfer-response",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "requests.update",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "requests.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "supplier-contacts.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "suppliers.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "units.view",
+                            IsGranted = true
+                        },
+                        new
+                        {
+                            RoleType = "Warehouse",
+                            RoleName = "Staff",
+                            PermissionCode = "warehouses.view",
+                            IsGranted = true
+                        });
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.FunctionalPermissionUserOverride", b =>
+                {
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PermissionCode")
+                        .HasMaxLength(120)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<bool>("IsGranted")
+                        .HasColumnType("bit");
+
+                    b.HasKey("UserId", "PermissionCode");
+
+                    b.ToTable("FunctionalPermissionUserOverrides", (string)null);
+                });
+
             modelBuilder.Entity("CommercialWms.Api.Entities.GoodsReceipt", b =>
                 {
                     b.Property<long>("GoodsReceiptId")
@@ -1160,7 +3847,7 @@ namespace CommercialWms.Api.Data.Migrations
 
                     b.ToTable("GoodsReceipts", null, t =>
                         {
-                            t.HasCheckConstraint("CK_GoodsReceipts_Status", "(([Status]='Cancelled' OR [Status]='Rejected' OR [Status]='PartiallyAccepted' OR [Status]='Accepted' OR [Status]='Checking' OR [Status]='Draft'))");
+                            t.HasCheckConstraint("CK_GoodsReceipts_Status", "(([Status]='Cancelled' OR [Status]='Rejected' OR [Status]='PartiallyAccepted' OR [Status]='Accepted' OR [Status]='Returned' OR [Status]='PendingApproval' OR [Status]='Checking' OR [Status]='Draft'))");
                         });
                 });
 
@@ -3986,6 +6673,30 @@ namespace CommercialWms.Api.Data.Migrations
                         .HasForeignKey("SupplierId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .HasConstraintName("FK_FoodSafetyDocuments_Suppliers");
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.FunctionalPermissionRoleGrant", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.FunctionalPermission", null)
+                        .WithMany()
+                        .HasForeignKey("PermissionCode")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CommercialWms.Api.Entities.FunctionalPermissionUserOverride", b =>
+                {
+                    b.HasOne("CommercialWms.Api.Entities.FunctionalPermission", null)
+                        .WithMany()
+                        .HasForeignKey("PermissionCode")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CommercialWms.Api.Entities.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CommercialWms.Api.Entities.GoodsReceipt", b =>

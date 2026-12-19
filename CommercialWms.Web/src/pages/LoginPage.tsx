@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { ApiError, apiClient, getErrorMessage } from '../services/apiClient'
 import { setAccessToken } from '../services/authStore'
 
-interface AuthenticatedUserResponse {
+export interface AuthenticatedUserResponse {
   userId: number
   userName: string
   employeeId: number | null
@@ -14,6 +14,7 @@ interface AuthenticatedUserResponse {
     warehouseName: string
     assignmentRole: string
   }>
+  functionalPermissions: string[]
 }
 
 interface LoginResponse {
@@ -40,6 +41,12 @@ const quickLoginRoles = [
   { label: 'QualityControl', accountLabel: 'Kiểm soát chất lượng' },
 ] as const
 
+const quickLoginUserNames = ['NVKhoTong', 'QLKhoTong'] as const
+
+function isQuickLoginUserName(userName: string): userName is typeof quickLoginUserNames[number] {
+  return quickLoginUserNames.some((quickLoginUserName) => quickLoginUserName === userName)
+}
+
 function LoginPage({ onAuthenticated }: LoginPageProps) {
   const [bootstrapMode, setBootstrapMode] = useState(false)
   const [userName, setUserName] = useState('')
@@ -47,8 +54,34 @@ function LoginPage({ onAuthenticated }: LoginPageProps) {
   const [bootstrapKey, setBootstrapKey] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [demoAccounts, setDemoAccounts] = useState<DemoLoginAccount[]>([])
+  const [centralWarehouseAccounts, setCentralWarehouseAccounts] = useState<DemoLoginAccount[]>([])
   const [demoError, setDemoError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) {
+      return
+    }
+
+    let active = true
+    void apiClient.get<DemoLoginAccount[]>('/api/auth/demo-accounts/central-warehouse')
+      .then((accounts) => {
+        if (active) {
+          setCentralWarehouseAccounts(accounts.filter((account) =>
+            isQuickLoginUserName(account.userName) && account.password,
+          ))
+        }
+      })
+      .catch((requestError: unknown) => {
+        if (active && !(requestError instanceof ApiError && requestError.status === 404)) {
+          setDemoError(`Không tải được tài khoản Demo: ${getErrorMessage(requestError)}`)
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     if (!import.meta.env.DEV) {
@@ -72,6 +105,27 @@ function LoginPage({ onAuthenticated }: LoginPageProps) {
       active = false
     }
   }, [])
+
+  async function quickLogin(account: DemoLoginAccount) {
+    setError(null)
+    setBusy(true)
+    try {
+      const result = await apiClient.post<LoginResponse>('/api/auth/login', {
+        userName: account.userName,
+        password: account.password,
+      })
+      setAccessToken(result.accessToken)
+      onAuthenticated(result.user)
+    } catch (requestError) {
+      setError(
+        requestError instanceof ApiError && requestError.status === 401
+          ? 'Thông tin đăng nhập không hợp lệ.'
+          : getErrorMessage(requestError),
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -155,9 +209,9 @@ function LoginPage({ onAuthenticated }: LoginPageProps) {
         {import.meta.env.DEV && !bootstrapMode ? (
           <section aria-label="Đăng nhập nhanh" className="demo-login">
             <h2>Đăng nhập nhanh (Quick Demo Login)</h2>
-            <p>Chọn vai trò để điền thông tin, sau đó nhấn Đăng nhập.</p>
+            <p>Chọn tài khoản để đăng nhập qua API.</p>
             {demoError ? <div className="alert alert-error" role="alert">{demoError}</div> : null}
-            {!demoError && demoAccounts.length === 0 ? (
+            {!demoError && demoAccounts.length + centralWarehouseAccounts.length === 0 ? (
               <p role="status">Tài khoản demo chưa được cấu hình trong môi trường Development.</p>
             ) : null}
             <div className="demo-login-list">
@@ -182,6 +236,25 @@ function LoginPage({ onAuthenticated }: LoginPageProps) {
                   </button>
                 )
               })}
+              {quickLoginUserNames.map((userName) => {
+                const account = centralWarehouseAccounts.find((demoAccount) => demoAccount.userName === userName)
+                return (
+                  <button
+                    className="demo-login-account"
+                    disabled={!account}
+                    key={userName}
+                    onClick={() => {
+                      if (account) {
+                        void quickLogin(account)
+                      }
+                    }}
+                    type="button"
+                  >
+                    <strong>{userName}</strong>
+                    <span>{account ? 'Đăng nhập nhanh' : 'Chưa cấu hình'}</span>
+                  </button>
+                )
+              })}
             </div>
           </section>
         ) : null}
@@ -200,5 +273,4 @@ function LoginPage({ onAuthenticated }: LoginPageProps) {
   )
 }
 
-export type { AuthenticatedUserResponse }
 export default LoginPage
